@@ -150,7 +150,7 @@ The menu bar shows the same broom as the app icon. From left: ready, paused, wai
 | History… | Past runs, what each removed and how much |
 | Pause / Resume Schedule | Skips scheduled runs until you resume |
 | Settings… | Schedule, what to clean, repositories and warnings |
-| Check Setup… | Reports what is ready and what is missing |
+| Check Setup… | Reports what is ready, what is missing and how to fix it |
 | Open Logs | Opens the log folder |
 
 ## Command line

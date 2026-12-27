@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Check Setup says how to fix each problem it finds.
 - The menu shows the app's version and the commit it was built from.
 - React Native cleanup, off until chosen: build output and Metro caches, optionally dependencies and package caches.
 - Flutter cleanup, off until chosen: build folders of idle projects and, optionally, the pub cache.

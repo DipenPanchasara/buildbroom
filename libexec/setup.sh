@@ -143,6 +143,7 @@ ok() { printf '  ✅ %s\n' "$*"; }
 warn() { printf '  ⚠️  %s\n' "$*"; }
 bad() { printf '  ❌ %s\n' "$*"; }
 note() { printf '     %s\n' "$*"; }
+to_fix() { note "To fix: $*"; }
 has() { command -v "$1" >/dev/null 2>&1; }
 in_list() { case ",$2," in *",$1,"*) return 0 ;; esac; return 1; }
 drop_from_list() { local out="" item; for item in ${2//,/ }; do [ "$item" = "$1" ] || out="$out,$item"; done; echo "${out#,}"; }
@@ -250,21 +251,49 @@ detect() {
 report() {
     say "Checking this Mac"
     if [ "$MACOS_MAJOR" -ge "$MIN_MACOS" ]; then ok "macOS $MACOS_VERSION"
-    else bad "macOS $MACOS_VERSION: version $MIN_MACOS or newer is needed (launchd and the notification tools)"; fi
+    else
+        bad "macOS $MACOS_VERSION: version $MIN_MACOS or newer is needed (launchd and the notification tools)"
+        to_fix "update macOS in System Settings > General > Software Update"
+    fi
     if [ -z "$MISSING_CORE" ]; then ok "System tools: ${CORE_TOOLS[*]}"
-    else bad "Missing tools:$MISSING_CORE"; fi
-    if [ "$GIT_OK" = true ]; then ok "git $(git --version | awk '{print $3}')"; else bad "git is not installed"; fi
+    else
+        bad "Missing tools:$MISSING_CORE"
+        to_fix "these come with macOS; check that PATH includes /usr/bin:/bin:/usr/sbin:/sbin"
+    fi
+    if [ "$GIT_OK" = true ]; then ok "git $(git --version | awk '{print $3}')"
+    else bad "git is not installed"; to_fix "xcode-select --install"; fi
     if [ "$CAN_GIT" = true ]; then ok "Git repositories: ${REPO//,/, }"
-    else warn "No git repository found: worktree and branch cleanup are unavailable (run this inside one, or pass --repo)"; fi
-    [ -n "$BAD_REPOS" ] && warn "Not a git repository, left out: $BAD_REPOS"
-    if [ "$CAN_GIT" = true ] && [ "$HAS_ORIGIN" != true ]; then warn "A repository has no 'origin' remote: branch cleanup needs it"; fi
+    else
+        warn "No git repository found: worktree and branch cleanup are unavailable"
+        to_fix "add one in the app under Settings, or run: buildbroom configure --repo /path/to/project"
+    fi
+    if [ -n "$BAD_REPOS" ]; then
+        warn "Not a git repository, left out: $BAD_REPOS"
+        to_fix "remove it in Settings, or give the right folder: buildbroom configure --repo /path/to/project"
+    fi
+    if [ "$CAN_GIT" = true ] && [ "$HAS_ORIGIN" != true ]; then
+        warn "A repository has no 'origin' remote: branch cleanup needs it"
+        to_fix "in that repository run: git remote add origin <its GitHub address>"
+    fi
     if [ "$HAS_GH" = true ] && [ "$GH_AUTHED" = true ]; then ok "GitHub CLI (gh), signed in"
-    elif [ "$HAS_GH" = true ]; then warn "GitHub CLI (gh) is installed but not signed in: branch cleanup needs it"
-    else warn "GitHub CLI (gh) is not installed: branch cleanup needs it to read pull request states"; fi
-    if [ "$HAS_XCODE" = true ]; then ok "Xcode found$(xcode_names)"; else warn "Xcode not found: Xcode cleanup is unavailable"; fi
+    elif [ "$HAS_GH" = true ]; then
+        warn "GitHub CLI (gh) is installed but not signed in: branch cleanup needs it"
+        to_fix "gh auth login"
+    else
+        warn "GitHub CLI (gh) is not installed: branch cleanup needs it to read pull request states"
+        to_fix "brew install gh (or download it from https://cli.github.com), then: gh auth login"
+    fi
+    if [ "$HAS_XCODE" = true ]; then ok "Xcode found$(xcode_names)"
+    else
+        warn "Xcode not found: Xcode cleanup is unavailable"
+        to_fix "install Xcode from the App Store. Ignore this if you do not build for Apple devices"
+    fi
     if [ "$HAS_XCODE" = true ] && [ "$HAS_DERIVED" != true ]; then note "No DerivedData folder yet; there is nothing to clean until Xcode has built something."; fi
     if launchctl_run print "$DOMAIN" >/dev/null 2>&1 || [ "${BB_SKIP_LAUNCHCTL:-}" = "1" ]; then ok "You are logged in to a desktop session (launchd agents can run)"
-    else bad "No desktop session found for this user: launchd agents only run while you are logged in"; fi
+    else
+        bad "No desktop session found for this user: launchd agents only run while you are logged in"
+        to_fix "log in to this Mac's desktop and run the check again"
+    fi
 }
 
 # --- Fixing what is missing -----------------------------------------------------
@@ -707,7 +736,7 @@ detect
 report
 if [ "$ACTION" = "check" ]; then
     say; say "Tasks this Mac can do: $(available_tasks | sed 's/,/, /g; s/^$/none/')"
-    [ -f "$CONFIG_FILE" ] && say "Installed settings: $CONFIG_FILE" || say "Not installed yet."
+    if [ -f "$CONFIG_FILE" ]; then say "Installed settings: $CONFIG_FILE"; else say "Not installed yet."; to_fix "buildbroom setup"; fi
     [ -z "$MISSING_CORE" ] && [ "$MACOS_MAJOR" -ge "$MIN_MACOS" ] && [ "$GIT_OK" = true ] && exit 0
     exit 1
 fi
