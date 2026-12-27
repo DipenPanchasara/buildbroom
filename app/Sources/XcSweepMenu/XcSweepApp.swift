@@ -1,5 +1,5 @@
 import AppKit
-import MacCleanerCore
+import XcSweepCore
 import SwiftUI
 
 struct MenuContent: View {
@@ -31,7 +31,7 @@ struct MenuContent: View {
         Button("Check Setup…") { Task { await model.check(); bringToFront("output") } }
         Button("Open Logs") { model.openLogs() }
         Divider()
-        Button("Quit MacCleaner") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+        Button("Quit XcSweep") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
     }
 
     private func bringToFront(_ id: String) {
@@ -73,7 +73,7 @@ struct OutputView: View {
     }
 }
 
-struct MacCleanerApp: App {
+struct XcSweepApp: App {
     @StateObject private var model = AppModel()
     @Environment(\.openWindow) private var openWindow
 
@@ -83,10 +83,10 @@ struct MacCleanerApp: App {
         } label: {
             Image(systemName: model.iconName)
         }
-        Window("MacCleaner Settings", id: "settings") { SettingsView(model: model) }
+        Window("XcSweep Settings", id: "settings") { SettingsView(model: model) }
             .windowResizability(.contentSize)
-        Window("MacCleaner", id: "output") { OutputView(model: model) }
-        Window("MacCleaner Branches", id: "branches") { BranchReviewView(model: model) }
+        Window("XcSweep", id: "output") { OutputView(model: model) }
+        Window("XcSweep Branches", id: "branches") { BranchReviewView(model: model) }
     }
 
     init() {}
@@ -95,18 +95,45 @@ struct MacCleanerApp: App {
 @main
 enum Main {
     static func main() {
+        // `--render-preview out.png` draws the Run Now list with made-up folders.
+        if let index = CommandLine.arguments.firstIndex(of: "--render-preview"), index + 1 < CommandLine.arguments.count {
+            renderPreview(to: CommandLine.arguments[index + 1])
+            return
+        }
         // `--render-branches out.png` draws the branch window with made-up branches.
         if let index = CommandLine.arguments.firstIndex(of: "--render-branches"), index + 1 < CommandLine.arguments.count {
             renderBranches(to: CommandLine.arguments[index + 1])
             return
         }
-        // `MacCleaner --render-settings out.png` draws the settings window to a picture and quits, to check the layout.
+        // `XcSweep --render-settings out.png` draws the settings window to a picture and quits, to check the layout.
         let arguments = CommandLine.arguments
         if let index = arguments.firstIndex(of: "--render-settings"), index + 1 < arguments.count {
             renderSettings(to: arguments[index + 1])
             return
         }
-        MacCleanerApp.main()
+        XcSweepApp.main()
+    }
+
+    @MainActor
+    private static func renderPreview(to path: String) {
+        _ = NSApplication.shared
+        let model = AppModel()
+        model.outputTitle = "What a run would remove"
+        model.output = """
+        📱 Simulators (unused for 30 days)
+            1)     1.2G  iPhone 15 [iOS-18-2]  (runtime-removed-unused-210d)
+            2)     890M  iPad Air [iOS-26-0]  (unused-96d)
+
+        🗂  DerivedData (not used for 30 days)
+            3)     2.4G  WeatherApp-abcdefghijklmnopqrstuvwxyzab  (unused-41d)
+
+        📲 Device symbols (older system versions of the same device)
+            4)     5.1G  iPhone15,4 26.1 (23B82)  (older-os-version)
+
+        Found 4 items, about 9.6G.
+        """
+        model.offersClean = true
+        render(OutputView(model: model), width: 640, height: 380, to: path)
     }
 
     @MainActor

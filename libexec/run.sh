@@ -7,14 +7,14 @@
 # Order: merged worktrees, merged branches, then Xcode leftovers (with --all).
 #
 # Usage:
-#   maccleaner run --now          # show what would go, ask, then run
-#   maccleaner run --now --yes    # run without asking (the menu bar app, after its own preview)
-#   maccleaner run --dry-run      # list what would go; delete and close nothing
-#   maccleaner run --scheduled    # what the scheduled launchd job runs
-#   maccleaner run --retry        # what the 30 minute launchd job runs (does nothing unless a run is waiting)
-#   maccleaner run --status       # show the state and the last log lines
-#   maccleaner run --repo <path>  # a git repository to clean (repeat the flag for more)
-#   maccleaner run --no-notify    # print only, no notifications
+#   xcsweep run --now          # show what would go, ask, then run
+#   xcsweep run --now --yes    # run without asking (the menu bar app, after its own preview)
+#   xcsweep run --dry-run      # list what would go; delete and close nothing
+#   xcsweep run --scheduled    # what the scheduled launchd job runs
+#   xcsweep run --retry        # what the 30 minute launchd job runs (does nothing unless a run is waiting)
+#   xcsweep run --status       # show the state and the last log lines
+#   xcsweep run --repo <path>  # a git repository to clean (repeat the flag for more)
+#   xcsweep run --no-notify    # print only, no notifications
 #
 # When is Xcode closed?
 #   - A build or test is running, or you used the Mac in the last 10 minutes while
@@ -28,8 +28,8 @@
 # Settings come from cleanup.conf one folder up (written by
 # setup.sh; edit it by hand or run the installer with --configure).
 # Without that file the defaults below apply. An environment variable of the same
-# MC_ name wins over the file (MC_IDLE_THRESHOLD in seconds, MC_WARN_SECONDS,
-# MC_GIVE_UP_HOURS, MC_RETRY_MINUTES).
+# XS_ name wins over the file (XS_IDLE_THRESHOLD in seconds, XS_WARN_SECONDS,
+# XS_GIVE_UP_HOURS, XS_RETRY_MINUTES).
 #
 #   TASKS=worktrees,branches,xcode     which cleanups to run
 #   BRANCH_SCOPE=both                  local | remote | both
@@ -42,8 +42,8 @@
 #   KEEP_SIMULATORS=name1,name2        simulators the Xcode step never removes
 #   NOTIFY=yes  REPO=/path/one,/path/two   git repositories for the worktree and branch steps
 #
-# Log: ~/Library/Logs/MacCleaner/scheduled-cleanup.log (one line per step).
-# State: ~/Library/Logs/MacCleaner/scheduled-cleanup.state
+# Log: ~/Library/Logs/XcSweep/scheduled-cleanup.log (one line per step).
+# State: ~/Library/Logs/XcSweep/scheduled-cleanup.state
 
 set -uo pipefail
 
@@ -51,25 +51,25 @@ set -uo pipefail
 PATH="$PATH:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:$HOME/.local/bin:$HOME/.nix-profile/bin:/run/current-system/sw/bin"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPTS="${MC_SCRIPTS_DIR:-$SCRIPT_DIR}"
-LOG_DIR="${MC_CLEANUP_LOG_DIR:-$HOME/Library/Logs/MacCleaner}"
+SCRIPTS="${XS_SCRIPTS_DIR:-$SCRIPT_DIR}"
+LOG_DIR="${XS_CLEANUP_LOG_DIR:-$HOME/Library/Logs/XcSweep}"
 LOG_FILE="$LOG_DIR/scheduled-cleanup.log"
 STATE_FILE="$LOG_DIR/scheduled-cleanup.state"
 LOCK_DIR="$LOG_DIR/scheduled-cleanup.lock"
 
 POSTPONE_MINUTES=60
-QUIT_WAIT="${MC_QUIT_WAIT:-30}"
-CONFIG_FILE="${MC_CONFIG_FILE:-$SCRIPT_DIR/../cleanup.conf}"
+QUIT_WAIT="${XS_QUIT_WAIT:-30}"
+CONFIG_FILE="${XS_CONFIG_FILE:-$SCRIPT_DIR/../cleanup.conf}"
 PAUSE_FILE="$(dirname "$CONFIG_FILE")/paused"
 
 # Each of these can be replaced for the script's own tests.
-NOTIFY_CMD="${MC_NOTIFY_CMD:-}"
-WARNING_CMD="${MC_WARNING_CMD:-}"
-BUSY_CMD="${MC_BUSY_CMD:-}"
-IDLE_CMD="${MC_IDLE_CMD:-}"
-XCODE_OPEN_CMD="${MC_XCODE_OPEN_CMD:-}"
-XCODE_QUIT_CMD="${MC_XCODE_QUIT_CMD:-}"
-FREE_KB_CMD="${MC_FREE_KB_CMD:-}"
+NOTIFY_CMD="${XS_NOTIFY_CMD:-}"
+WARNING_CMD="${XS_WARNING_CMD:-}"
+BUSY_CMD="${XS_BUSY_CMD:-}"
+IDLE_CMD="${XS_IDLE_CMD:-}"
+XCODE_OPEN_CMD="${XS_XCODE_OPEN_CMD:-}"
+XCODE_QUIT_CMD="${XS_XCODE_QUIT_CMD:-}"
+FREE_KB_CMD="${XS_FREE_KB_CMD:-}"
 
 REPO=""
 ACTION=""
@@ -112,10 +112,10 @@ cfg() {
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 number_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
 
-IDLE_THRESHOLD="${MC_IDLE_THRESHOLD:-$(( $(number_or "$(cfg IDLE_MINUTES 10)" 10) * 60 ))}"
-WARN_SECONDS="${MC_WARN_SECONDS:-$(number_or "$(cfg WARN_SECONDS 120)" 120)}"
-GIVE_UP_HOURS="${MC_GIVE_UP_HOURS:-$(number_or "$(cfg GIVE_UP_HOURS 24)" 24)}"
-RETRY_MINUTES="${MC_RETRY_MINUTES:-$(number_or "$(cfg RETRY_MINUTES 30)" 30)}"
+IDLE_THRESHOLD="${XS_IDLE_THRESHOLD:-$(( $(number_or "$(cfg IDLE_MINUTES 10)" 10) * 60 ))}"
+WARN_SECONDS="${XS_WARN_SECONDS:-$(number_or "$(cfg WARN_SECONDS 120)" 120)}"
+GIVE_UP_HOURS="${XS_GIVE_UP_HOURS:-$(number_or "$(cfg GIVE_UP_HOURS 24)" 24)}"
+RETRY_MINUTES="${XS_RETRY_MINUTES:-$(number_or "$(cfg RETRY_MINUTES 30)" 30)}"
 TASKS="$(lower "$(cfg TASKS worktrees,branches,xcode)" | tr -d ' ')"
 BRANCH_SCOPE="$(lower "$(cfg BRANCH_SCOPE both)")"
 KEEP_BRANCHES="$(cfg KEEP_BRANCHES "")"
@@ -162,7 +162,7 @@ if [ "$ACTION" = "status" ]; then
     exit 0
 fi
 
-# Paused from the menu bar or with "maccleaner pause": the schedule does nothing until resumed.
+# Paused from the menu bar or with "xcsweep pause": the schedule does nothing until resumed.
 # Running by hand (--now, --dry-run) still works.
 if [ -f "$PAUSE_FILE" ] && { [ "$ACTION" = "scheduled" ] || [ "$ACTION" = "retry" ]; }; then
     log "skipped reason=paused"; exit 0
@@ -270,7 +270,7 @@ notify_waiting() {
     state_set postponed_until "$(( $(now) + $2 * 60 ))"
     [ "$(state_get wait_notified)" = "1" ] && { log "waiting reason=\"$1\""; return 0; }
     state_set wait_notified 1
-    notify "MacCleaner waiting" "Xcode step waits: $1. Trying again later."
+    notify "XcSweep waiting" "Xcode step waits: $1. Trying again later."
 }
 
 # Arguments for the three scripts, built from the settings.
@@ -308,7 +308,7 @@ git_phase() {
             case "$rc:$out" in
                 *"Cannot read the remote"*|[1-9]*) problem "Branches could not be checked in ${repo##*/}" ;;
             esac
-            [ "${n:-0}" -gt 0 ] && echo "To choose: cd \"$repo\" && maccleaner branches"
+            [ "${n:-0}" -gt 0 ] && echo "To choose: cd \"$repo\" && xcsweep branches"
         fi
     done
     unset RUN_DIR
@@ -351,8 +351,8 @@ xcode_phase() {
         case $code in
             0) ;;
             10) state_set postponed_until "$(( $(now) + POSTPONE_MINUTES * 60 ))"
-                notify "MacCleaner postponed" "Xcode step moved by $POSTPONE_MINUTES minutes."; return 1 ;;
-            11) notify "MacCleaner skipped" "Xcode step skipped until the next run."; return 2 ;;
+                notify "XcSweep postponed" "Xcode step moved by $POSTPONE_MINUTES minutes."; return 1 ;;
+            11) notify "XcSweep skipped" "Xcode step skipped until the next run."; return 2 ;;
             *) notify "Xcode closes soon" "Xcode will close in $((WARN_SECONDS / 60)) minutes for the scheduled cleanup. Save your work."
                sleep "$WARN_SECONDS"
                reason="$(busy_reason)"
@@ -378,11 +378,11 @@ finish() {
     local parts=""
     has_task worktrees && parts="$parts, $(state_get worktrees) worktrees"
     has_task xcode && parts="$parts, $(state_get xcode) Xcode items"
-    local removed="Removed ${parts#, }." extra="" waiting problems title="MacCleaner finished"
+    local removed="Removed ${parts#, }." extra="" waiting problems title="XcSweep finished"
     [ -n "$parts" ] || removed=""
     waiting="$(state_get branches_waiting)"; problems="$(state_get problems)"
     has_task branches && [ "${waiting:-0}" -gt 0 ] && extra=" $waiting branches wait for your choice."
-    [ -n "$problems" ] && { title="MacCleaner finished with problems"; extra="$extra $problems. See the log."; }
+    [ -n "$problems" ] && { title="XcSweep finished with problems"; extra="$extra $problems. See the log."; }
     notify "$title" "$removed Freed $(gb "$freed") GB, $(gb "$after") GB free.$extra"
     state_set last_result "$removed Freed $(gb "$freed") GB.$extra"
     state_set last_run "$(now)"
@@ -410,13 +410,13 @@ case "$ACTION" in
             state_set pending_since "$started"; state_clear postponed_until; state_clear git_done; state_clear wait_notified; state_clear xcode; state_clear problems; state_clear branches_waiting
             [ -z "$INVALID" ] || problem "Skipped because of a setting:$INVALID"
             state_set free_before_kb "$(free_kb)"
-            notify "MacCleaner started" "$(gb "$(free_kb)") GB free. Running: ${TASKS//,/, }."
+            notify "XcSweep started" "$(gb "$(free_kb)") GB free. Running: ${TASKS//,/, }."
         fi ;;
     retry)
         pending="$(state_get pending_since)"
         [ -n "$pending" ] || exit 0
         if [ "$(now)" -ge $(( pending + GIVE_UP_HOURS * 3600 )) ]; then
-            notify "MacCleaner skipped" "Xcode step skipped this run: it kept waiting for $GIVE_UP_HOURS hours."
+            notify "XcSweep skipped" "Xcode step skipped this run: it kept waiting for $GIVE_UP_HOURS hours."
             state_clear pending_since; state_clear postponed_until; state_clear git_done
             exit 0
         fi

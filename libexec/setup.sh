@@ -1,25 +1,25 @@
 #!/bin/bash
 
-# Install MacCleaner
+# Install XcSweep
 # Sets up the scheduled cleanup on this Mac. It checks what is installed, asks only
 # what applies to your setup, offers to fix what is missing, tests the notification and
 # the full-screen warning, and then writes the schedule.
 #
 # What it sets up:
-#   - two launchd agents: com.maccleaner.cleanup (starts a run on your schedule)
-#     and com.maccleaner.cleanup-retry (every 30 minutes; does nothing unless a
+#   - two launchd agents: com.xcsweep.cleanup (starts a run on your schedule)
+#     and com.xcsweep.cleanup-retry (every 30 minutes; does nothing unless a
 #     run is waiting for a safe moment)
-#   - a copy of the scripts and your settings in ~/Library/Application Support/MacCleaner,
+#   - a copy of the scripts and your settings in ~/Library/Application Support/XcSweep,
 #     so the schedule keeps working when you switch branches or remove a worktree
 #
 # Usage:
-#   maccleaner setup                  # in a terminal: check, ask, test, install
-#   maccleaner setup --check          # only report what is ready and what is missing
-#   maccleaner setup --configure      # change the settings of an installed schedule
-#   maccleaner setup --yes            # no questions: use the detected defaults and your flags
-#   maccleaner setup --dry-run        # show what would be written, change nothing
-#   maccleaner setup --status         # installed? settings? last run?
-#   maccleaner setup --uninstall      # stop the schedule and remove the copy
+#   xcsweep setup                  # in a terminal: check, ask, test, install
+#   xcsweep setup --check          # only report what is ready and what is missing
+#   xcsweep setup --configure      # change the settings of an installed schedule
+#   xcsweep setup --yes            # no questions: use the detected defaults and your flags
+#   xcsweep setup --dry-run        # show what would be written, change nothing
+#   xcsweep setup --status         # installed? settings? last run?
+#   xcsweep setup --uninstall      # stop the schedule and remove the copy
 #
 # Settings (each also asked in the terminal; flags skip the question):
 #   --frequency daily|weekly|monthly        default weekly
@@ -48,15 +48,15 @@ set -uo pipefail
 PATH="$PATH:/usr/sbin:/sbin"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LABEL="com.maccleaner.cleanup"
+LABEL="com.xcsweep.cleanup"
 RETRY_LABEL="$LABEL-retry"
-SUPPORT_DIR="${MC_SUPPORT_DIR:-$HOME/Library/Application Support/MacCleaner}"
-AGENTS_DIR="${MC_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
-LOG_DIR="${MC_CLEANUP_LOG_DIR:-$HOME/Library/Logs/MacCleaner}"
+SUPPORT_DIR="${XS_SUPPORT_DIR:-$HOME/Library/Application Support/XcSweep}"
+AGENTS_DIR="${XS_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
+LOG_DIR="${XS_CLEANUP_LOG_DIR:-$HOME/Library/Logs/XcSweep}"
 CONFIG_FILE="$SUPPORT_DIR/cleanup.conf"
 FILES=(setup.sh run.sh worktrees.sh branches.sh xcode.sh warning.js)      # copied from this folder to $SUPPORT_DIR/libexec
-APP_PATH="${MC_APP_PATH:-$HOME/Applications/MacCleaner.app}"
-MENU_LABEL="com.maccleaner.menubar"
+APP_PATH="${XS_APP_PATH:-$HOME/Applications/XcSweep.app}"
+MENU_LABEL="com.xcsweep.menubar"
 MENU_PLIST="$AGENTS_DIR/$MENU_LABEL.plist"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 MIN_MACOS=12
@@ -118,7 +118,7 @@ if [ "$ASSUME_YES" != true ] && { [ -t 0 ] || [ "$FORCE_ASK" = true ]; }; then I
 PLIST="$AGENTS_DIR/$LABEL.plist"
 RETRY_PLIST="$AGENTS_DIR/$RETRY_LABEL.plist"
 DOMAIN="gui/$(id -u)"
-launchctl_run() { [ "${MC_SKIP_LAUNCHCTL:-}" = "1" ] && return 0; launchctl "$@"; }
+launchctl_run() { [ "${XS_SKIP_LAUNCHCTL:-}" = "1" ] && return 0; launchctl "$@"; }
 
 # --- Small helpers --------------------------------------------------------------
 
@@ -194,7 +194,7 @@ check_repos() {
 # Any copy of Xcode counts: Xcode.app, Xcode-beta.app, Xcode_26.app, or the selected one wherever it is.
 find_xcode() {
     local app
-    if [ -n "${MC_XCODE_APP:-}" ]; then [ -d "$MC_XCODE_APP" ] && return 0
+    if [ -n "${XS_XCODE_APP:-}" ]; then [ -d "$XS_XCODE_APP" ] && return 0
     else for app in /Applications/Xcode*.app "$HOME"/Applications/Xcode*.app; do [ -d "$app/Contents/Developer" ] && return 0; done; fi
     has xcode-select && xcode-select -p 2>/dev/null | grep -q '\.app/Contents/Developer'
 }
@@ -202,7 +202,7 @@ find_xcode() {
 # " (2 copies: Xcode, Xcode-beta)" when more than one is in the Applications folders.
 xcode_names() {
     local app names="" n=0
-    for app in "${MC_APPS_DIR:-/Applications}"/Xcode*.app "$HOME"/Applications/Xcode*.app; do
+    for app in "${XS_APPS_DIR:-/Applications}"/Xcode*.app "$HOME"/Applications/Xcode*.app; do
         [ -d "$app/Contents/Developer" ] || continue
         app="${app##*/}"; names="$names, ${app%.app}"; n=$((n + 1))
     done
@@ -245,7 +245,7 @@ report() {
     else warn "GitHub CLI (gh) is not installed: branch cleanup needs it to read pull request states"; fi
     if [ "$HAS_XCODE" = true ]; then ok "Xcode found$(xcode_names)"; else warn "Xcode not found: Xcode cleanup is unavailable"; fi
     if [ "$HAS_XCODE" = true ] && [ "$HAS_DERIVED" != true ]; then note "No DerivedData folder yet; there is nothing to clean until Xcode has built something."; fi
-    if launchctl_run print "$DOMAIN" >/dev/null 2>&1 || [ "${MC_SKIP_LAUNCHCTL:-}" = "1" ]; then ok "You are logged in to a desktop session (launchd agents can run)"
+    if launchctl_run print "$DOMAIN" >/dev/null 2>&1 || [ "${XS_SKIP_LAUNCHCTL:-}" = "1" ]; then ok "You are logged in to a desktop session (launchd agents can run)"
     else bad "No desktop session found for this user: launchd agents only run while you are logged in"; fi
 }
 
@@ -288,12 +288,12 @@ open_settings() { [ "$INTERACTIVE" = true ] && has open && open "$1" >/dev/null 
 test_notification() {
     [ "$NOTIFY" = "yes" ] || return 0
     ask_yes "Send a test notification now?" y || return 0
-    osascript -e 'display notification "If you can read this, notifications work." with title "MacCleaner test"' >/dev/null 2>&1
+    osascript -e 'display notification "If you can read this, notifications work." with title "XcSweep test"' >/dev/null 2>&1
     if ask_yes "Did a notification appear?" y; then return 0; fi
     warn "Notifications from scripts are shown under 'Script Editor'. Turn them on:"
     note "System Settings > Notifications > Script Editor > Allow Notifications"
     open_settings "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
-    ask_yes "Try the test again after changing it?" y && osascript -e 'display notification "Second test." with title "MacCleaner test"' >/dev/null 2>&1
+    ask_yes "Try the test again after changing it?" y && osascript -e 'display notification "Second test." with title "XcSweep test"' >/dev/null 2>&1
     ask_yes "Did it appear this time?" y || warn "Continuing without a working notification; the run still happens and is logged."
     return 0
 }
@@ -369,7 +369,7 @@ choose_repositories() {
         in_list "$item" "$(IFS=,; echo "${candidates[*]-}")" || candidates+=("$item")
     done < <(find_repositories)
 
-    say; say "Which git repositories should MacCleaner clean?"
+    say; say "Which git repositories should XcSweep clean?"
     say "It removes merged worktrees on schedule. Merged branches are only deleted when you pick them."
     while true; do
         say
@@ -563,13 +563,13 @@ $schedule
 EOF
 }
 
-# --- The maccleaner command and the menu bar app ------------------------------
+# --- The xcsweep command and the menu bar app ------------------------------
 
-LINK_DIRS=("${MC_BIN_DIR:-/opt/homebrew/bin}" "${MC_BIN_DIR:-/usr/local/bin}" "${MC_BIN_DIR:-$HOME/.local/bin}")
+LINK_DIRS=("${XS_BIN_DIR:-/opt/homebrew/bin}" "${XS_BIN_DIR:-/usr/local/bin}" "${XS_BIN_DIR:-$HOME/.local/bin}")
 # The first folder that is on PATH and writable; otherwise ~/.local/bin.
 link_dir() {
     local d
-    if [ -n "${MC_BIN_DIR:-}" ]; then echo "$MC_BIN_DIR"; return; fi
+    if [ -n "${XS_BIN_DIR:-}" ]; then echo "$XS_BIN_DIR"; return; fi
     for d in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
         case ":$PATH:" in *":$d:"*) if [ -d "$d" ] && [ -w "$d" ]; then echo "$d"; return; fi ;; esac
     done
@@ -578,9 +578,9 @@ link_dir() {
 COMMAND_NOTE=""; MENU_INSTALLED=false
 install_command_link() {
     local dir; dir="$(link_dir)"
-    if mkdir -p "$dir" && ln -sf "$SUPPORT_DIR/bin/maccleaner" "$dir/maccleaner"; then
-        case ":$PATH:" in *":$dir:"*) ;; *) COMMAND_NOTE="Add $dir to your PATH to use the maccleaner command: export PATH=\"$dir:\$PATH\"" ;; esac
-    else warn "Could not link the maccleaner command into $dir"; fi
+    if mkdir -p "$dir" && ln -sf "$SUPPORT_DIR/bin/xcsweep" "$dir/xcsweep"; then
+        case ":$PATH:" in *":$dir:"*) ;; *) COMMAND_NOTE="Add $dir to your PATH to use the xcsweep command: export PATH=\"$dir:\$PATH\"" ;; esac
+    else warn "Could not link the xcsweep command into $dir"; fi
 }
 install_menu_agent() {
     [ -d "$APP_PATH" ] || return 0
@@ -624,18 +624,18 @@ case "$ACTION" in
         [ -d "$APP_PATH" ] && echo "Menu bar app: $APP_PATH" || echo "Menu bar app: not installed"
         exit 0 ;;
     uninstall)
-        if [ "$DRY_RUN" = true ]; then echo "Would stop and remove: $PLIST, $RETRY_PLIST, $MENU_PLIST, $APP_PATH, the maccleaner command, $SUPPORT_DIR"; exit 0; fi
+        if [ "$DRY_RUN" = true ]; then echo "Would stop and remove: $PLIST, $RETRY_PLIST, $MENU_PLIST, $APP_PATH, the xcsweep command, $SUPPORT_DIR"; exit 0; fi
         for l in "$LABEL" "$RETRY_LABEL" "$MENU_LABEL"; do
             launchctl_run bootout "$DOMAIN/$l" >/dev/null 2>&1 || true
             rm -f "$AGENTS_DIR/$l.plist"
         done
-        osascript -e 'tell application "MacCleaner" to quit' >/dev/null 2>&1 || true
+        osascript -e 'tell application "XcSweep" to quit' >/dev/null 2>&1 || true
         rm -rf "$APP_PATH"
         for d in "${LINK_DIRS[@]}"; do
-            if [ -L "$d/maccleaner" ] && [ "$(readlink "$d/maccleaner")" = "$SUPPORT_DIR/bin/maccleaner" ]; then rm -f "$d/maccleaner"; fi
+            if [ -L "$d/xcsweep" ] && [ "$(readlink "$d/xcsweep")" = "$SUPPORT_DIR/bin/xcsweep" ]; then rm -f "$d/xcsweep"; fi
         done
         rm -rf "$SUPPORT_DIR"
-        echo "✅ MacCleaner removed. Logs stay in $LOG_DIR."
+        echo "✅ XcSweep removed. Logs stay in $LOG_DIR."
         exit 0 ;;
 esac
 
@@ -660,13 +660,13 @@ fix_prerequisites
 detect       # again, in case something was installed or signed in
 say
 choose_settings
-if [ "$INTERACTIVE" = true ] && [ "$DRY_RUN" != true ] && [ "${MC_SKIP_LIVE_CHECKS:-}" != "1" ]; then
+if [ "$INTERACTIVE" = true ] && [ "$DRY_RUN" != true ] && [ "${XS_SKIP_LIVE_CHECKS:-}" != "1" ]; then
     say; say "Checking things only you can confirm"
     test_notification; test_warning; test_automation
 fi
 
 for f in "${FILES[@]}"; do [ -f "$SCRIPT_DIR/$f" ] || { bad "Missing script: $SCRIPT_DIR/$f"; exit 1; }; done
-[ -f "$ROOT_DIR/bin/maccleaner" ] || { bad "Missing script: $ROOT_DIR/bin/maccleaner"; exit 1; }
+[ -f "$ROOT_DIR/bin/xcsweep" ] || { bad "Missing script: $ROOT_DIR/bin/xcsweep"; exit 1; }
 
 say
 say "Summary"
@@ -681,7 +681,7 @@ say "  Waits:     while a build runs or you used the Mac in the last $IDLE_MINUT
 say "  Repositories: ${REPO:-none}"
 
 if [ "$DRY_RUN" = true ]; then
-    say; say "Would copy bin/maccleaner and ${FILES[*]} to: $SUPPORT_DIR, and link the maccleaner command into $(link_dir)"
+    say; say "Would copy bin/xcsweep and ${FILES[*]} to: $SUPPORT_DIR, and link the xcsweep command into $(link_dir)"
     [ -d "$APP_PATH" ] && say "Would start the menu bar app at login ($APP_PATH)"
     say; say "--- $CONFIG_FILE"; write_config
     say; say "--- $PLIST"; plist_text "$LABEL" "--scheduled" "$(weekly_schedule)"
@@ -691,12 +691,12 @@ fi
 if [ "$INTERACTIVE" = true ] && ! ask_yes "Install this?" y; then say "Nothing changed."; exit 0; fi
 
 mkdir -p "$SUPPORT_DIR/bin" "$SUPPORT_DIR/libexec" "$AGENTS_DIR" "$LOG_DIR" || exit 1
-# "maccleaner configure" runs the installed copy itself, which has nothing to copy.
+# "xcsweep configure" runs the installed copy itself, which has nothing to copy.
 if ! [ "$SCRIPT_DIR" -ef "$SUPPORT_DIR/libexec" ]; then
     for f in "${FILES[@]}"; do cp "$SCRIPT_DIR/$f" "$SUPPORT_DIR/libexec/$f" || exit 1; done
-    cp "$ROOT_DIR/bin/maccleaner" "$SUPPORT_DIR/bin/maccleaner" || exit 1
+    cp "$ROOT_DIR/bin/xcsweep" "$SUPPORT_DIR/bin/xcsweep" || exit 1
 fi
-chmod +x "$SUPPORT_DIR"/libexec/*.sh "$SUPPORT_DIR/bin/maccleaner"
+chmod +x "$SUPPORT_DIR"/libexec/*.sh "$SUPPORT_DIR/bin/xcsweep"
 install_command_link
 write_config > "$CONFIG_FILE"
 plist_text "$LABEL" "--scheduled" "$(weekly_schedule)" > "$PLIST"
@@ -713,8 +713,8 @@ say
 say "✅ Cleanup installed: $(describe_schedule)."
 say "   Settings:   $CONFIG_FILE  (change them with --configure, or edit the file)"
 say "   Log:        $LOG_DIR/scheduled-cleanup.log"
-say "   Try it now: maccleaner run --dry-run"
-[ "$MENU_INSTALLED" = true ] && say "   Menu bar:   the MacCleaner icon starts at every login (change settings from its menu)"
+say "   Try it now: xcsweep run --dry-run"
+[ "$MENU_INSTALLED" = true ] && say "   Menu bar:   the XcSweep icon starts at every login (change settings from its menu)"
 [ -n "$COMMAND_NOTE" ] && say "   $COMMAND_NOTE"
 [ "$MACOS_MAJOR" -ge 13 ] && say "   macOS may show 'Background Items Added'. Keep it allowed: System Settings > General > Login Items & Extensions."
 exit 0

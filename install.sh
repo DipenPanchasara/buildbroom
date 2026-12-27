@@ -1,17 +1,17 @@
 #!/bin/bash
 
-# Installs MacCleaner: the maccleaner command, the schedule and the menu bar app.
+# Installs XcSweep: the xcsweep command, the schedule and the menu bar app.
 #
 #   ./install.sh               install, with questions
 #   ./install.sh --no-app      command line only, no menu bar app
 #   ./install.sh --uninstall   remove everything
 #
-# Other options are passed on to "maccleaner setup" (for example --yes or --frequency daily).
+# Other options are passed on to "xcsweep setup" (for example --yes or --frequency daily).
 
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_PATH="${MC_APP_PATH:-$HOME/Applications/MacCleaner.app}"
+APP_PATH="${XS_APP_PATH:-$HOME/Applications/XcSweep.app}"
 BUILD_APP=true
 PASS=()
 
@@ -24,24 +24,26 @@ for arg in "$@"; do
     esac
 done
 
-[ "$(uname)" = "Darwin" ] || { echo "❌ MacCleaner runs on macOS only."; exit 1; }
+[ "$(uname)" = "Darwin" ] || { echo "❌ XcSweep runs on macOS only."; exit 1; }
 
 build_app() {
-    local bin="$ROOT/app/.build/release/MacCleaner"
+    local bin="$ROOT/app/.build/release/XcSweep"
     echo "🔨 Building the menu bar app (the first build takes a minute)…"
     ( cd "$ROOT/app" && swift build -c release 2>&1 | tail -3 ) || return 1
     [ -x "$bin" ] || return 1
     rm -rf "$APP_PATH"
-    mkdir -p "$APP_PATH/Contents/MacOS"
-    cp "$bin" "$APP_PATH/Contents/MacOS/MacCleaner"
+    mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Resources"
+    cp "$ROOT/app/Resources/AppIcon.icns" "$APP_PATH/Contents/Resources/AppIcon.icns"
+    cp "$bin" "$APP_PATH/Contents/MacOS/XcSweep"
     cat > "$APP_PATH/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.maccleaner.menubar</string>
-    <key>CFBundleName</key><string>MacCleaner</string>
-    <key>CFBundleExecutable</key><string>MacCleaner</string>
+    <key>CFBundleIdentifier</key><string>com.xcsweep.menubar</string>
+    <key>CFBundleName</key><string>XcSweep</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleExecutable</key><string>XcSweep</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>

@@ -1,4 +1,4 @@
-import MacCleanerCore
+import XcSweepCore
 import SwiftUI
 
 /// Merged branches, none ticked to start with. Only ticked branches are deleted, after a confirmation.

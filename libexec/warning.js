@@ -26,14 +26,14 @@ function run(argv) {
     var labels = [];
 
     ObjC.registerSubclass({
-        name: 'DLChoiceHandler',
+        name: 'XSChoiceHandler',
         methods: {
             'startNow:': { types: ['void', ['id']], implementation: function () { $.exit(0); } },
             'postpone:': { types: ['void', ['id']], implementation: function () { $.exit(10); } },
             'skip:':     { types: ['void', ['id']], implementation: function () { $.exit(11); } }
         }
     });
-    var handler = $.DLChoiceHandler.alloc.init;
+    var handler = $.XSChoiceHandler.alloc.init;
 
     function label(string, size, bold, alpha, width) {
         var field = $.NSTextField.wrappingLabelWithString($(string));
@@ -82,7 +82,7 @@ function run(argv) {
         var view = win.contentView;
         view.setWantsLayer(true);
 
-        var title = label('MacCleaner', 48, true, 1, width);
+        var title = label('XcSweep', 48, true, 1, width);
         var message = label(detail, 20, false, 0.85, width);
         var clockLabel = label(clock(remaining), 72, true, 1, width);
         labels.push(clockLabel);
@@ -106,6 +106,8 @@ function run(argv) {
 
     if (renderPath) {
         // A picture of the first window's content on a dark background; nothing is shown on screen.
+        // Dark, so the button titles show on the dark background.
+        windows[0].setAppearance($.NSAppearance.appearanceNamed($.NSAppearanceNameDarkAqua));
         var view = windows[0].contentView;
         var size = view.bounds.size;
         var image = $.NSImage.alloc.initWithSize(size);
@@ -114,7 +116,9 @@ function run(argv) {
         $.NSBezierPath.fillRect(view.bounds);
         var rep = view.bitmapImageRepForCachingDisplayInRect(view.bounds);
         view.cacheDisplayInRectToBitmapImageRep(view.bounds, rep);
-        rep.drawInRect(view.bounds);
+        // Drawn over the dark fill; a plain drawInRect would replace it with transparency.
+        rep.drawInRectFromRectOperationFractionRespectFlippedHints(
+            view.bounds, $.NSZeroRect, $.NSCompositingOperationSourceOver, 1, false, $());
         image.unlockFocus;
         var png = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation)
             .representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());

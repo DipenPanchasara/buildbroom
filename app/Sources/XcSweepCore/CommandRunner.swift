@@ -6,7 +6,7 @@ public struct CommandResult {
     public var succeeded: Bool { exitCode == 0 }
 }
 
-/// Runs the `maccleaner` command and returns what it printed. The app never repeats the cleanup logic.
+/// Runs the `xcsweep` command and returns what it printed. The app never repeats the cleanup logic.
 public struct CommandRunner {
     public var locations: Locations
 
@@ -40,7 +40,7 @@ public struct CommandRunner {
         process.standardOutput = pipe
         process.standardError = pipe
         do { try process.run() } catch {
-            return CommandResult(exitCode: 127, output: "Could not start maccleaner: \(error.localizedDescription)")
+            return CommandResult(exitCode: 127, output: "Could not start xcsweep: \(error.localizedDescription)")
         }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()

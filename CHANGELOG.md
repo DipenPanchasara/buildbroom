@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.1.0
+
+First public version.
+
+- Cleans merged git worktrees and Xcode leftovers on a schedule you choose.
+- Lists merged branches so you can pick which to delete.
+- Menu bar app with preview, settings and GitHub sign-in.

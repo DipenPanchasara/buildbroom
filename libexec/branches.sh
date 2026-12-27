@@ -6,12 +6,12 @@
 # Every planned, kept, declined and deleted branch is written to its own log file.
 #
 # Usage:
-#   maccleaner branches                  # in a terminal: list, choose, confirm
-#   maccleaner branches --dry-run        # list only, delete nothing
-#   maccleaner branches --local          # local branches only
-#   maccleaner branches --remote         # remote branches only
-#   maccleaner branches --keep "release/1.0"   # protect one more branch name
-#   maccleaner branches --history        # show the log path and its last lines
+#   xcsweep branches                  # in a terminal: list, choose, confirm
+#   xcsweep branches --dry-run        # list only, delete nothing
+#   xcsweep branches --local          # local branches only
+#   xcsweep branches --remote         # remote branches only
+#   xcsweep branches --keep "release/1.0"   # protect one more branch name
+#   xcsweep branches --history        # show the log path and its last lines
 #
 # A branch is deleted only when you pick it. --apply and --yes never delete the whole list
 # on their own, and without a terminal the script only lists.
@@ -35,7 +35,7 @@
 #
 # Needs the GitHub CLI (gh) signed in, to read the pull request states.
 #
-# Log: ~/Library/Logs/MacCleaner/branch-cleanup.log (one line per operation).
+# Log: ~/Library/Logs/XcSweep/branch-cleanup.log (one line per operation).
 
 set -uo pipefail
 
@@ -54,9 +54,9 @@ DO_REMOTE=false
 KEEP_NAMES=(main master develop development trunk staging stage production prod release "release/*" "releases/*" gh-pages)
 
 # The log folder and the pull request table can be replaced for the script's own tests.
-LOG_DIR="${MC_CLEANUP_LOG_DIR:-$HOME/Library/Logs/MacCleaner}"
+LOG_DIR="${XS_CLEANUP_LOG_DIR:-$HOME/Library/Logs/XcSweep}"
 LOG_FILE="$LOG_DIR/branch-cleanup.log"
-PR_TABLE="${MC_PR_TSV:-}"
+PR_TABLE="${XS_PR_TSV:-}"
 
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 ARGS="$*"
@@ -388,7 +388,7 @@ execute_selected() {
 # --- Run ------------------------------------------------------------------------
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "🌿 MacCleaner Branch Cleanup ($MODE)"
+echo "🌿 XcSweep Branch Cleanup ($MODE)"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "Log: $LOG_FILE"
 
@@ -436,7 +436,7 @@ echo "Found $N_PLAN branches."
 case "$MODE" in
     dry-run)
         log "action=RUN status=finished items=0 failed=0 planned=$N_PLAN"
-        echo "ℹ️  Nothing was deleted. Run maccleaner branches in a terminal to choose."
+        echo "ℹ️  Nothing was deleted. Run xcsweep branches in a terminal to choose."
         echo "Log: $LOG_FILE"
         exit 0 ;;
     picked)

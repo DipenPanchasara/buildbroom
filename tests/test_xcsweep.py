@@ -1,4 +1,4 @@
-"""Self-test for MacCleaner: python3 -m unittest discover -s tests"""
+"""Self-test for XcSweep: python3 -m unittest discover -s tests"""
 import os
 import re
 import shutil
@@ -42,8 +42,8 @@ class CleanupXcodeTests(unittest.TestCase):
 
     def run_script(self, *args, answers=None):
         env = {"HOME": str(self.root), "PATH": getattr(self, "path", "/usr/bin:/bin"),
-               "MC_XCODE_DIRS": getattr(self, "xcodes", ""), "MC_CUSTOM_DERIVED_DATA": getattr(self, "custom", ""), "MC_DEVELOPER_DIR": str(self.dev), "MC_CACHES_DIR": str(self.root / "Caches"),
-               "MC_CLEANUP_LOG_DIR": str(self.log.parent), "MC_SKIP_PROCESS_CHECK": "1"}
+               "XS_XCODE_DIRS": getattr(self, "xcodes", ""), "XS_CUSTOM_DERIVED_DATA": getattr(self, "custom", ""), "XS_DEVELOPER_DIR": str(self.dev), "XS_CACHES_DIR": str(self.root / "Caches"),
+               "XS_CLEANUP_LOG_DIR": str(self.log.parent), "XS_SKIP_PROCESS_CHECK": "1"}
         # With no answers there is no terminal and no input, like a scheduled job.
         return subprocess.run(["bash", str(HERE / "xcode.sh")] + list(args), capture_output=True, text=True,
                               env=env, input=answers, stdin=None if answers is not None else subprocess.DEVNULL)
@@ -298,7 +298,7 @@ class CleanupBranchesTests(unittest.TestCase):
         self.env = {"HOME": str(self.root), "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
                     "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": "/dev/null",
-                    "MC_CLEANUP_LOG_DIR": str(self.log.parent), "MC_PR_TSV": str(self.table)}
+                    "XS_CLEANUP_LOG_DIR": str(self.log.parent), "XS_PR_TSV": str(self.table)}
         self.origin = self.root / "origin.git"
         self.work = self.root / "work"
         self.git("init", "-q", "--bare", "-b", "main", str(self.origin), cwd=self.root)
@@ -506,7 +506,7 @@ class CleanupBranchesTests(unittest.TestCase):
 
     def test_a_missing_pr_table_stops_without_deleting(self):
         self.branch("done", merged=1)
-        self.env["MC_PR_TSV"] = str(self.root / "missing.tsv")
+        self.env["XS_PR_TSV"] = str(self.root / "missing.tsv")
         result = subprocess.run(["bash", str(HERE / "branches.sh"), "--choose"], capture_output=True,
                                 text=True, cwd=self.work, env=self.env, stdin=subprocess.DEVNULL)
         self.assertEqual(result.returncode, 1)
@@ -531,7 +531,7 @@ class CleanupWorktreesTests(unittest.TestCase):
         self.env = {"HOME": str(self.root), "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
                     "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": "/dev/null",
-                    "MC_CLEANUP_LOG_DIR": str(self.log.parent), "MC_BUSY_FOLDERS_FILE": str(self.busy)}
+                    "XS_CLEANUP_LOG_DIR": str(self.log.parent), "XS_BUSY_FOLDERS_FILE": str(self.busy)}
         self.main = self.root / "main-checkout"
         self.main.mkdir()
         self.git("init", "-q", "-b", "main", cwd=self.main)
@@ -678,21 +678,21 @@ class CleanupScheduledTests(unittest.TestCase):
             path.write_text("#!/bin/bash\n" + body + "\n")
             path.chmod(0o755)
             return str(path)
-        if busy is not None: self.flags["MC_BUSY_CMD"] = script("busy.sh", 'echo "%s"' % busy)
-        if idle is not None: self.flags["MC_IDLE_CMD"] = script("idle.sh", "echo %s" % idle)
+        if busy is not None: self.flags["XS_BUSY_CMD"] = script("busy.sh", 'echo "%s"' % busy)
+        if idle is not None: self.flags["XS_IDLE_CMD"] = script("idle.sh", "echo %s" % idle)
         if xcode_open is not None:
-            self.flags["MC_XCODE_OPEN_CMD"] = script("open.sh", "[ -f '%s' ]" % (self.root / "xcode-open"))
+            self.flags["XS_XCODE_OPEN_CMD"] = script("open.sh", "[ -f '%s' ]" % (self.root / "xcode-open"))
             marker = self.root / "xcode-open"
             marker.touch() if xcode_open else (marker.unlink() if marker.exists() else None)
-        if warning is not None: self.flags["MC_WARNING_CMD"] = script("warn.sh", 'echo warning >> "%s"; exit %s' % (self.calls, warning))
+        if warning is not None: self.flags["XS_WARNING_CMD"] = script("warn.sh", 'echo warning >> "%s"; exit %s' % (self.calls, warning))
         if quit_ok is not None:
-            self.flags["MC_XCODE_QUIT_CMD"] = script("quit.sh", 'echo quit >> "%s"; %s' % (
+            self.flags["XS_XCODE_QUIT_CMD"] = script("quit.sh", 'echo quit >> "%s"; %s' % (
                 self.calls, "rm -f '%s'" % (self.root / "xcode-open") if quit_ok else "true"))
 
     def base_env(self):
-        env = {"HOME": str(self.root), "PATH": "/usr/bin:/bin", "MC_CLEANUP_LOG_DIR": str(self.logs),
-               "MC_SCRIPTS_DIR": str(self.stubs), "MC_WARN_SECONDS": "0", "MC_QUIT_WAIT": "1",
-               "MC_NOTIFY_CMD": str(self.notify_cmd()), "MC_FREE_KB_CMD": "cat %s" % self.free}
+        env = {"HOME": str(self.root), "PATH": "/usr/bin:/bin", "XS_CLEANUP_LOG_DIR": str(self.logs),
+               "XS_SCRIPTS_DIR": str(self.stubs), "XS_WARN_SECONDS": "0", "XS_QUIT_WAIT": "1",
+               "XS_NOTIFY_CMD": str(self.notify_cmd()), "XS_FREE_KB_CMD": "cat %s" % self.free}
         env.update(self.flags)
         return env
 
@@ -726,7 +726,7 @@ class CleanupScheduledTests(unittest.TestCase):
         self.assertLess(called.index("worktrees.sh"), called.index("branches.sh"))
         self.assertLess(called.index("branches.sh"), called.index("xcode.sh --all --days 30 --apply --yes"))
         notes = self.notes_text()
-        self.assertIn("MacCleaner started | 1.0 GB free", notes)
+        self.assertIn("XcSweep started | 1.0 GB free", notes)
         self.assertIn("Removed 2 worktrees, 7 Xcode items", notes)
         self.assertNotIn("pending_since", self.state())
         self.assertIn("last_success", self.state())
@@ -741,7 +741,7 @@ class CleanupScheduledTests(unittest.TestCase):
     def config(self, text):
         path = self.root / "cleanup.conf"
         path.write_text(text)
-        self.flags["MC_CONFIG_FILE"] = str(path)
+        self.flags["XS_CONFIG_FILE"] = str(path)
 
     def by_hand(self, *args, answers=None):
         return subprocess.run(["bash", str(HERE / "run.sh"), "--repo", str(self.root), "--now"] + list(args),
@@ -794,7 +794,7 @@ class CleanupScheduledTests(unittest.TestCase):
     def test_a_branch_check_that_fails_is_said_in_the_result(self):
         (self.stubs / "branches.sh").write_text("#!/bin/bash\necho 'gh could not list pull requests'\nexit 1\n")
         self.run_script("--now")
-        self.assertIn("MacCleaner finished with problems", self.notes_text())
+        self.assertIn("XcSweep finished with problems", self.notes_text())
         self.assertIn("Branches could not be checked", self.notes_text())
         self.assertNotIn("last_success", self.state())
 
@@ -832,7 +832,7 @@ class CleanupScheduledTests(unittest.TestCase):
         self.assertIn("xcode.sh", self.called())
         self.assertNotIn("branches.sh", self.called())
         self.assertEqual(self.notes_text().count("waits:"), 1)
-        self.assertIn("MacCleaner finished", self.notes_text())
+        self.assertIn("XcSweep finished", self.notes_text())
 
     def test_the_waiting_notice_is_shown_once(self):
         self.set(busy="a build or test is running")
@@ -862,7 +862,7 @@ class CleanupScheduledTests(unittest.TestCase):
         self.assertNotIn("quit", self.called())
         self.assertNotIn("xcode.sh", self.called())
         self.assertIn("postponed_until", self.state())
-        self.assertIn("MacCleaner postponed", self.notes_text())
+        self.assertIn("XcSweep postponed", self.notes_text())
 
     def test_skip_this_week_finishes_without_the_xcode_step(self):
         self.set(xcode_open=True, warning=11)
@@ -902,13 +902,13 @@ class CleanupScheduledTests(unittest.TestCase):
         self.assertNotIn("warning", self.called())
         self.assertIn("--dry-run", self.called())
         self.assertNotIn("--apply", self.called())
-        self.assertEqual(self.notes_text().count("MacCleaner finished"), 0)
+        self.assertEqual(self.notes_text().count("XcSweep finished"), 0)
         self.assertNotIn("last_success", self.state())
 
     def conf(self, **values):
         path = self.root / "cleanup.conf"
         path.write_text("".join("%s=%s\n" % item for item in values.items()))
-        self.flags["MC_CONFIG_FILE"] = str(path)
+        self.flags["XS_CONFIG_FILE"] = str(path)
 
     def test_the_tasks_setting_chooses_what_runs(self):
         self.conf(TASKS="worktrees")
@@ -1008,7 +1008,7 @@ class CleanupScheduledTests(unittest.TestCase):
     def test_a_paused_schedule_does_nothing_but_a_manual_run_still_works(self):
         (self.root / "paused").write_text("")
         self.conf(TASKS="worktrees")
-        self.flags["MC_CONFIG_FILE"] = str(self.root / "cleanup.conf")
+        self.flags["XS_CONFIG_FILE"] = str(self.root / "cleanup.conf")
         self.run_script("--scheduled")
         self.run_script("--retry")
         self.assertEqual(self.called(), "")
@@ -1028,10 +1028,10 @@ class InstallTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        self.env = {"HOME": str(self.root), "PATH": "%s:/usr/bin:/bin" % self.bin, "MC_SKIP_LAUNCHCTL": "1",
-                    "MC_SUPPORT_DIR": str(self.root / "support"), "MC_LAUNCH_AGENTS_DIR": str(self.root / "agents"),
-                    "MC_CLEANUP_LOG_DIR": str(self.root / "logs"), "MC_SKIP_LIVE_CHECKS": "1",
-                    "MC_BIN_DIR": str(self.root / "linkbin"), "MC_APP_PATH": str(self.root / "Applications/MacCleaner.app")}
+        self.env = {"HOME": str(self.root), "PATH": "%s:/usr/bin:/bin" % self.bin, "XS_SKIP_LAUNCHCTL": "1",
+                    "XS_SUPPORT_DIR": str(self.root / "support"), "XS_LAUNCH_AGENTS_DIR": str(self.root / "agents"),
+                    "XS_CLEANUP_LOG_DIR": str(self.root / "logs"), "XS_SKIP_LIVE_CHECKS": "1",
+                    "XS_BIN_DIR": str(self.root / "linkbin"), "XS_APP_PATH": str(self.root / "Applications/XcSweep.app")}
         self.osa_calls = self.root / "osascript-calls.txt"
         self.osa_exit = self.root / "osascript-exit"
         # No test may show a real notification or a full-screen window.
@@ -1039,7 +1039,7 @@ class InstallTests(unittest.TestCase):
         self.fake("gh", "exit 0")                      # installed and signed in
         self.xcode_app = self.root / "Xcode.app"
         self.xcode_app.mkdir()
-        self.env["MC_XCODE_APP"] = str(self.xcode_app)
+        self.env["XS_XCODE_APP"] = str(self.xcode_app)
         self.fake("xcode-select", 'echo /Library/Developer/CommandLineTools')
         (self.root / "Library/Developer/Xcode/DerivedData").mkdir(parents=True)
         self.repo = self.root / "repo"
@@ -1074,28 +1074,28 @@ class InstallTests(unittest.TestCase):
         result = self.run_script("--yes")
         self.assertEqual(result.returncode, 0, result.stdout)
         for name in ("libexec/run.sh", "libexec/worktrees.sh", "libexec/branches.sh", "libexec/xcode.sh",
-                     "libexec/warning.js", "bin/maccleaner", "cleanup.conf"):
+                     "libexec/warning.js", "bin/xcsweep", "cleanup.conf"):
             self.assertTrue((self.root / "support" / name).exists(), name)
-        for label in ("com.maccleaner.cleanup", "com.maccleaner.cleanup-retry"):
+        for label in ("com.xcsweep.cleanup", "com.xcsweep.cleanup-retry"):
             plist = self.root / "agents" / (label + ".plist")
             lint = subprocess.run(["/usr/bin/plutil", "-lint", str(plist)], capture_output=True, text=True)
             self.assertEqual(lint.returncode, 0, lint.stdout + lint.stderr)
-        self.assertIn("support/libexec/run.sh", (self.root / "agents/com.maccleaner.cleanup.plist").read_text())
+        self.assertIn("support/libexec/run.sh", (self.root / "agents/com.xcsweep.cleanup.plist").read_text())
 
-    def test_the_maccleaner_command_is_linked_and_works(self):
+    def test_the_xcsweep_command_is_linked_and_works(self):
         self.run_script("--yes")
-        link = self.root / "linkbin/maccleaner"
+        link = self.root / "linkbin/xcsweep"
         self.assertTrue(link.is_symlink())
         out = subprocess.run([str(link), "version"], capture_output=True, text=True, env=self.env)
-        self.assertEqual(out.stdout.strip(), "maccleaner 0.1.0")
+        self.assertEqual(out.stdout.strip(), "xcsweep 0.1.0")
 
     def test_the_menu_bar_app_starts_at_login_when_it_is_installed(self):
         self.assertNotIn("Menu bar", self.run_script("--yes").stdout)
-        self.assertFalse((self.root / "agents/com.maccleaner.menubar.plist").exists())
-        (self.root / "Applications/MacCleaner.app").mkdir(parents=True)
+        self.assertFalse((self.root / "agents/com.xcsweep.menubar.plist").exists())
+        (self.root / "Applications/XcSweep.app").mkdir(parents=True)
         out = self.run_script("--yes").stdout
         self.assertIn("Menu bar:", out)
-        plist = (self.root / "agents/com.maccleaner.menubar.plist").read_text()
+        plist = (self.root / "agents/com.xcsweep.menubar.plist").read_text()
         self.assertIn("<string>/usr/bin/open</string>", plist)
         self.assertIn("<key>RunAtLoad</key>", plist)
 
@@ -1160,7 +1160,7 @@ class InstallTests(unittest.TestCase):
     def test_the_repository_step_lists_found_repositories_and_the_current_folder(self):
         found = self.make_repo("Projects", "alpha")
         out = self.run_script("--ask", answers=self.repo_answers("\n")).stdout
-        self.assertIn("Which git repositories should MacCleaner clean?", out)
+        self.assertIn("Which git repositories should XcSweep clean?", out)
         self.assertIn("[x] %s" % self.repo.resolve(), out)          # the folder you are in is switched on
         self.assertIn("[ ] %s" % found, out)              # a found one is offered, but off
 
@@ -1216,7 +1216,7 @@ class InstallTests(unittest.TestCase):
         self.assertFalse((self.root / "support").exists())
 
     def test_live_checks_send_a_test_notice_and_preview_the_warning(self):
-        del self.env["MC_SKIP_LIVE_CHECKS"]
+        del self.env["XS_SKIP_LIVE_CHECKS"]
         result = self.run_script("--ask", answers="\n" * 17 + "y\n")
         self.assertEqual(result.returncode, 0, result.stdout)
         calls = self.osa_calls.read_text()
@@ -1224,7 +1224,7 @@ class InstallTests(unittest.TestCase):
         self.assertIn("warning.js 5", calls)
 
     def test_a_warning_that_did_not_show_falls_back_to_a_notification(self):
-        del self.env["MC_SKIP_LIVE_CHECKS"]
+        del self.env["XS_SKIP_LIVE_CHECKS"]
         # Nine questions and the advanced-timing question, then: preview? yes. Did it cover the screen? no. Install? yes.
         answers = "\n" * 11 + "y\nn\ny\n"
         result = self.run_script("--ask", "--no-notify", "--warning", "fullscreen", answers=answers)
@@ -1246,7 +1246,7 @@ class InstallTests(unittest.TestCase):
 
     def test_the_installed_command_can_check_configure_and_uninstall(self):
         self.run_script("--yes")
-        command = str(self.root / "support/bin/maccleaner")
+        command = str(self.root / "support/bin/xcsweep")
         for args in (("status",), ("check",), ("configure", "--yes", "--time", "09:00"), ("uninstall",)):
             result = subprocess.run(["bash", command] + list(args), cwd=self.repo, capture_output=True, text=True,
                                     env=self.env, stdin=subprocess.DEVNULL)
@@ -1256,13 +1256,13 @@ class InstallTests(unittest.TestCase):
         self.assertFalse((self.root / "support").exists())
 
     def test_uninstall_removes_everything_it_installed(self):
-        (self.root / "Applications/MacCleaner.app").mkdir(parents=True)
+        (self.root / "Applications/XcSweep.app").mkdir(parents=True)
         self.run_script("--yes")
         result = self.run_script("--uninstall")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertFalse((self.root / "support").exists())
-        self.assertFalse((self.root / "linkbin/maccleaner").exists())
-        self.assertFalse((self.root / "Applications/MacCleaner.app").exists())
+        self.assertFalse((self.root / "linkbin/xcsweep").exists())
+        self.assertFalse((self.root / "Applications/XcSweep.app").exists())
         self.assertEqual(list((self.root / "agents").glob("*.plist")), [])
 
 
@@ -1272,34 +1272,34 @@ class RootInstallerTests(unittest.TestCase):
     def test_no_app_installs_the_command_and_schedule_only(self):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
-        env = {"HOME": str(root), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "MC_SKIP_LIVE_CHECKS": "1", "MC_SKIP_LAUNCHCTL": "1",
-               "MC_SUPPORT_DIR": str(root / "support"), "MC_LAUNCH_AGENTS_DIR": str(root / "agents"),
-               "MC_CLEANUP_LOG_DIR": str(root / "logs"), "MC_BIN_DIR": str(root / "linkbin"),
-               "MC_APP_PATH": str(root / "Applications/MacCleaner.app")}
+        env = {"HOME": str(root), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "XS_SKIP_LIVE_CHECKS": "1", "XS_SKIP_LAUNCHCTL": "1",
+               "XS_SUPPORT_DIR": str(root / "support"), "XS_LAUNCH_AGENTS_DIR": str(root / "agents"),
+               "XS_CLEANUP_LOG_DIR": str(root / "logs"), "XS_BIN_DIR": str(root / "linkbin"),
+               "XS_APP_PATH": str(root / "Applications/XcSweep.app")}
         result = subprocess.run(["bash", str(HERE.parent / "install.sh"), "--no-app", "--yes"], capture_output=True, text=True,
                                 env=env, stdin=subprocess.DEVNULL, cwd=root)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertTrue((root / "linkbin/maccleaner").is_symlink())
-        self.assertFalse((root / "Applications/MacCleaner.app").exists())
-        self.assertFalse((root / "agents/com.maccleaner.menubar.plist").exists())
+        self.assertTrue((root / "linkbin/xcsweep").is_symlink())
+        self.assertFalse((root / "Applications/XcSweep.app").exists())
+        self.assertFalse((root / "agents/com.xcsweep.menubar.plist").exists())
 
 
-class MaccleanerCommandTests(unittest.TestCase):
-    """bin/maccleaner: one command that hands over to the right script."""
+class XcSweepCommandTests(unittest.TestCase):
+    """bin/xcsweep: one command that hands over to the right script."""
 
-    BIN = HERE.parent / "bin" / "maccleaner"
+    BIN = HERE.parent / "bin" / "xcsweep"
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
-        self.env = {"HOME": str(self.root), "PATH": "/usr/bin:/bin", "MC_PAUSE_FILE": str(self.root / "paused")}
+        self.env = {"HOME": str(self.root), "PATH": "/usr/bin:/bin", "XS_PAUSE_FILE": str(self.root / "paused")}
 
     def run_cmd(self, *args):
         return subprocess.run(["bash", str(self.BIN)] + list(args), capture_output=True, text=True, env=self.env,
                               stdin=subprocess.DEVNULL)
 
     def test_version_and_help(self):
-        self.assertEqual(self.run_cmd("version").stdout.strip(), "maccleaner 0.1.0")
+        self.assertEqual(self.run_cmd("version").stdout.strip(), "xcsweep 0.1.0")
         out = self.run_cmd("help").stdout
         for word in ("setup", "pause", "worktrees", "branches", "xcode", "uninstall"):
             self.assertIn(word, out)
@@ -1316,14 +1316,14 @@ class MaccleanerCommandTests(unittest.TestCase):
         self.assertFalse((self.root / "paused").exists())
 
     def test_it_works_through_a_link(self):
-        link = self.root / "maccleaner"
+        link = self.root / "xcsweep"
         link.symlink_to(self.BIN)
         out = subprocess.run([str(link), "version"], capture_output=True, text=True, env=self.env)
-        self.assertEqual(out.stdout.strip(), "maccleaner 0.1.0")
+        self.assertEqual(out.stdout.strip(), "xcsweep 0.1.0")
 
     def test_the_xcode_command_reaches_the_xcode_script(self):
-        self.env["MC_DEVELOPER_DIR"] = str(self.root / "Developer")
-        self.env["MC_CLEANUP_LOG_DIR"] = str(self.root / "logs")
+        self.env["XS_DEVELOPER_DIR"] = str(self.root / "Developer")
+        self.env["XS_CLEANUP_LOG_DIR"] = str(self.root / "logs")
         out = self.run_cmd("xcode", "--help").stdout
         self.assertIn("Xcode Cleanup Script", out)
 

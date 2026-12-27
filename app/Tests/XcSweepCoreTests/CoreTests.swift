@@ -1,5 +1,5 @@
 import XCTest
-@testable import MacCleanerCore
+@testable import XcSweepCore
 
 final class SettingsTests: XCTestCase {
     func testDefaultsRoundTripThroughTheConfigText() {

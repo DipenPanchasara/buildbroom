@@ -6,13 +6,13 @@
 # to its own log file.
 #
 # Usage:
-#   maccleaner worktrees                  # in a terminal: list, then ask
-#   maccleaner worktrees --dry-run        # list only, remove nothing
-#   maccleaner worktrees --apply          # list, then one question to remove all
-#   maccleaner worktrees --apply --yes    # remove all, no questions (automation)
-#   maccleaner worktrees --keep "name"    # protect one more worktree folder name
-#   maccleaner worktrees --no-fetch       # do not fetch before comparing with main
-#   maccleaner worktrees --history        # show the log path and its last lines
+#   xcsweep worktrees                  # in a terminal: list, then ask
+#   xcsweep worktrees --dry-run        # list only, remove nothing
+#   xcsweep worktrees --apply          # list, then one question to remove all
+#   xcsweep worktrees --apply --yes    # remove all, no questions (automation)
+#   xcsweep worktrees --keep "name"    # protect one more worktree folder name
+#   xcsweep worktrees --no-fetch       # do not fetch before comparing with main
+#   xcsweep worktrees --history        # show the log path and its last lines
 #
 # Without a terminal (a pipe, a scheduled job) it only lists, unless --apply --yes.
 #
@@ -29,7 +29,7 @@
 # branches.sh for that. Nothing is forced: git itself refuses a worktree that
 # is not clean.
 #
-# Log: ~/Library/Logs/MacCleaner/worktree-cleanup.log (one line per operation).
+# Log: ~/Library/Logs/XcSweep/worktree-cleanup.log (one line per operation).
 
 set -uo pipefail
 
@@ -41,10 +41,10 @@ SHOW_HISTORY=false
 FETCH=true
 KEEP_NAMES=()
 
-LOG_DIR="${MC_CLEANUP_LOG_DIR:-$HOME/Library/Logs/MacCleaner}"
+LOG_DIR="${XS_CLEANUP_LOG_DIR:-$HOME/Library/Logs/XcSweep}"
 LOG_FILE="$LOG_DIR/worktree-cleanup.log"
 # For the script's own tests: a file with one busy folder per line replaces the lsof lookup.
-BUSY_FILE="${MC_BUSY_FOLDERS_FILE:-}"
+BUSY_FILE="${XS_BUSY_FOLDERS_FILE:-}"
 
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 ARGS="$*"
@@ -220,7 +220,7 @@ remove_one() {
 # --- Main -----------------------------------------------------------------------
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "🌳 MacCleaner Worktree Cleanup ($MODE)"
+echo "🌳 XcSweep Worktree Cleanup ($MODE)"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "Log: $LOG_FILE"
 log "action=RUN status=started args=\"$ARGS\""
