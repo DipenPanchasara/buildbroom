@@ -1,0 +1,488 @@
+#!/bin/bash
+
+# Xcode Cleanup Script
+# Finds old simulators, stale DerivedData and old device symbols, shows them
+# as a numbered list, lets you choose what to remove, and asks before deleting.
+# Every planned, kept, declined and deleted item is written to a log file.
+#
+# Usage:
+#   ./scripts/cleanup_xcode.sh                  # in a terminal: list, choose, confirm
+#   ./scripts/cleanup_xcode.sh --dry-run        # list only, delete nothing
+#   ./scripts/cleanup_xcode.sh --apply          # list, then one question to delete all
+#   ./scripts/cleanup_xcode.sh --apply --yes    # delete all, no questions (automation)
+#   ./scripts/cleanup_xcode.sh --simulators --days 60
+#   ./scripts/cleanup_xcode.sh --all            # include SwiftPM and compiler caches
+#   ./scripts/cleanup_xcode.sh --keep "iPhone 17"    # protect one more simulator name
+#   ./scripts/cleanup_xcode.sh --history        # show the log path and its last lines
+#
+# Without a terminal (a pipe, a scheduled job) it only lists, unless --apply --yes.
+# --choose reads your choice from standard input even when it is not a terminal.
+#
+# At the "Choose" question you can type: all, none, item numbers (1,3,5-8), or a
+# step name (simulators, derived-data, device-support, spm-cache, compiler-caches).
+# Mix them with commas, for example: derived-data,2,10-12
+#
+# Steps (default: the first three):
+#   --simulators       simulators whose runtime is gone, or unused for --days
+#   --derived-data     DerivedData older than --days, and older copies of one project
+#   --device-support   device symbols of older iOS versions (newest per device is kept)
+#   --spm-cache        the SwiftPM download cache (packages are fetched again)
+#   --compiler-caches  the module and SDK caches inside DerivedData
+#   --all              every step above
+#
+# Never touched: simulator runtimes, Archives, booted simulators, and the
+# simulators named with --keep (add one --keep for each simulator to protect).
+#
+# Log: ~/Library/Logs/MacCleaner/xcode-cleanup.log (one line per operation).
+
+set -uo pipefail
+
+DAYS=30
+APPLY=false
+ASSUME_YES=false
+LIST_ONLY=false
+CHOOSE=false
+SHOW_HISTORY=false
+DO_SIMULATORS=false
+DO_DERIVED_DATA=false
+DO_DEVICE_SUPPORT=false
+DO_SPM_CACHE=false
+DO_COMPILER_CACHES=false
+KEEP_NAMES=()
+
+# The folders can be moved for the script's own tests.
+DEV_DIR="${MC_DEVELOPER_DIR:-$HOME/Library/Developer}"
+CACHES_DIR="${MC_CACHES_DIR:-$HOME/Library/Caches}"
+LOG_DIR="${MC_CLEANUP_LOG_DIR:-$HOME/Library/Logs/MacCleaner}"
+LOG_FILE="$LOG_DIR/xcode-cleanup.log"
+DERIVED_DATA="$DEV_DIR/Xcode/DerivedData"
+DEVICE_SUPPORT="$DEV_DIR/Xcode/iOS DeviceSupport"
+SPM_CACHE="$CACHES_DIR/org.swift.swiftpm"
+SIM_DEVICES="$DEV_DIR/CoreSimulator/Devices"
+
+RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
+NOW="$(date +%s)"
+ARGS="$*"
+MODE=""
+SELECTED=","
+N_PLAN=0
+PLAN_KB=0
+N_DONE=0
+N_FAILED=0
+DONE_KB=0
+PLAN_FILE=""
+
+usage() { awk 'NR >= 3 && /^#/ { sub(/^# ?/, ""); print; next } NR >= 3 { exit }' "${BASH_SOURCE[0]}"; }
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --apply) APPLY=true; shift ;;
+        --yes|-y) ASSUME_YES=true; shift ;;
+        --dry-run) LIST_ONLY=true; shift ;;
+        --choose) CHOOSE=true; shift ;;
+        --days) DAYS="${2:-}"; shift 2 ;;
+        --keep) KEEP_NAMES+=("${2:-}"); shift 2 ;;
+        --simulators) DO_SIMULATORS=true; shift ;;
+        --derived-data) DO_DERIVED_DATA=true; shift ;;
+        --device-support) DO_DEVICE_SUPPORT=true; shift ;;
+        --spm-cache) DO_SPM_CACHE=true; shift ;;
+        --compiler-caches) DO_COMPILER_CACHES=true; shift ;;
+        --all) DO_SIMULATORS=true; DO_DERIVED_DATA=true; DO_DEVICE_SUPPORT=true
+               DO_SPM_CACHE=true; DO_COMPILER_CACHES=true; shift ;;
+        --history) SHOW_HISTORY=true; shift ;;
+        --help|-h) usage; exit 0 ;;
+        *) echo "Unknown option: $1"; exit 1 ;;
+    esac
+done
+
+case "$DAYS" in ''|*[!0-9]*) echo "❌ --days needs a whole number"; exit 1 ;; esac
+
+if [ "$SHOW_HISTORY" = true ]; then
+    echo "Log file: $LOG_FILE"
+    [ -f "$LOG_FILE" ] && tail -n 50 "$LOG_FILE" || echo "(no log yet)"
+    exit 0
+fi
+
+# No step chosen: run the three that are safe to repeat.
+if [ "$DO_SIMULATORS$DO_DERIVED_DATA$DO_DEVICE_SUPPORT$DO_SPM_CACHE$DO_COMPILER_CACHES" = "falsefalsefalsefalsefalse" ]; then
+    DO_SIMULATORS=true; DO_DERIVED_DATA=true; DO_DEVICE_SUPPORT=true
+fi
+
+# How this run behaves. Deleting always needs a choice or an explicit --apply.
+if [ "$LIST_ONLY" = true ]; then MODE="dry-run"
+elif [ "$CHOOSE" = true ]; then MODE="interactive"
+elif [ "$APPLY" = true ]; then MODE="apply"
+elif [ -t 0 ]; then MODE="interactive"
+else MODE="dry-run"
+fi
+
+if [ "$MODE" = "apply" ] && [ "$ASSUME_YES" != true ] && [ ! -t 0 ]; then
+    echo "❌ --apply needs a terminal to ask first. Add --yes to skip the question."
+    exit 1
+fi
+
+# We do not delete anything we cannot write down, so the log must be writable.
+if ! mkdir -p "$LOG_DIR" || ! touch "$LOG_FILE"; then
+    echo "❌ Cannot write the log file: $LOG_FILE"
+    exit 1
+fi
+
+PLAN_FILE="$(mktemp)"
+trap 'rm -f "$PLAN_FILE"' EXIT
+
+# One line per operation: time, run id, mode, then key=value pairs.
+log() {
+    printf '%s run=%s mode=%s %s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$RUN_ID" "$MODE" "$*" >> "$LOG_FILE"
+}
+
+size_kb() { du -sk -- "$1" 2>/dev/null | cut -f1; }
+
+human() {
+    awk -v k="${1:-0}" 'BEGIN {
+        if (k >= 1048576) printf "%.1fG", k / 1048576
+        else if (k >= 1024) printf "%.0fM", k / 1024
+        else printf "%dK", k
+    }'
+}
+
+free_kb() { df -k / | awk 'NR == 2 { print $4 }'; }
+
+# Newest change time inside a folder (two levels deep), as epoch seconds.
+newest_mtime() {
+    find "$1" -maxdepth 2 -exec stat -f %m {} + 2>/dev/null | sort -nr | head -1
+}
+
+age_days() { echo $(( (NOW - $1) / 86400 )); }
+
+is_kept() {
+    local n
+    for n in ${KEEP_NAMES[@]+"${KEEP_NAMES[@]}"}; do [ "$n" = "$1" ] && return 0; done
+    return 1
+}
+
+# A target must be a real item (not a link) directly inside a folder we clean.
+is_safe_target() {
+    local p="$1" root
+    [ -n "$p" ] && [ -e "$p" ] && [ ! -L "$p" ] || return 1
+    for root in "$DERIVED_DATA" "$DEVICE_SUPPORT" "$SPM_CACHE"; do
+        case "$p" in "$root"/?*) return 0 ;; esac
+    done
+    return 1
+}
+
+xcode_is_running() {
+    [ "${MC_SKIP_PROCESS_CHECK:-}" = "1" ] && return 1
+    pgrep -x Xcode >/dev/null 2>&1 || pgrep -x xcodebuild >/dev/null 2>&1 || pgrep -x swift-build >/dev/null 2>&1
+}
+
+# Record one thing that could be removed. Nothing is deleted while planning.
+# Fields: step, kind, size_kb, age_days, reason, label (shown), target (path or simulator id)
+add_candidate() {
+    local step="$1" kind="$2" size="$3" age="$4" reason="$5" label="$6" target="$7"
+    N_PLAN=$((N_PLAN + 1)); PLAN_KB=$((PLAN_KB + size))
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$N_PLAN" "$step" "$kind" "$size" "$age" "$reason" "$label" "$target" >> "$PLAN_FILE"
+    log "action=DELETE kind=$kind status=planned item=$N_PLAN size_kb=$size age_days=$age reason=$reason name=\"$label\" target=\"$target\""
+}
+
+# A folder is a candidate only if it passes the safety check.
+add_path_candidate() {
+    local step="$1" path="$2" reason="$3" age="${4:--}"
+    if ! is_safe_target "$path"; then
+        log "action=SKIP kind=$step status=unsafe-target target=\"$path\""
+        return
+    fi
+    add_candidate "$step" "$step" "$(size_kb "$path")" "$age" "$reason" "$(basename "$path")" "$path"
+}
+
+plan_simulators() {
+    log "action=STEP name=simulators status=planning days=$DAYS"
+    command -v xcrun >/dev/null 2>&1 || { log "action=STEP name=simulators status=skipped reason=no-xcrun"; return; }
+    local udid name state avail runtime dir last age reason
+    while IFS=$'\t' read -r udid name state avail runtime; do
+        dir="$SIM_DEVICES/$udid"
+        if is_kept "$name"; then
+            log "action=KEEP kind=simulator reason=protected name=\"$name\" udid=$udid runtime=$runtime"
+            continue
+        fi
+        if [ "$state" != "Shutdown" ]; then
+            log "action=KEEP kind=simulator reason=state-$state name=\"$name\" udid=$udid runtime=$runtime"
+            continue
+        fi
+        [ -d "$dir" ] || { log "action=KEEP kind=simulator reason=no-data-folder name=\"$name\" udid=$udid"; continue; }
+        last="$(stat -f %m "$dir/data/Library/Preferences" 2>/dev/null || stat -f %m "$dir")"
+        age="$(age_days "$last")"
+        if [ "$avail" = "1" ] && [ "$age" -le "$DAYS" ]; then
+            log "action=KEEP kind=simulator reason=used-${age}d-ago name=\"$name\" udid=$udid runtime=$runtime"
+            continue
+        fi
+        reason="unused-${age}d"; [ "$avail" = "0" ] && reason="runtime-removed"
+        add_candidate simulators simulator "$(size_kb "$dir")" "$age" "$reason" "$name [$runtime]" "$udid"
+    done < <(xcrun simctl list devices -j 2>/dev/null | python3 -I -c '
+import json, sys
+for runtime, devices in json.load(sys.stdin)["devices"].items():
+    for d in devices:
+        print("\t".join([d["udid"], d["name"], d["state"], "1" if d.get("isAvailable") else "0", runtime.rsplit(".", 1)[-1]]))
+')
+}
+
+plan_derived_data() {
+    log "action=STEP name=derived-data status=planning days=$DAYS"
+    [ -d "$DERIVED_DATA" ] || { log "action=STEP name=derived-data status=skipped reason=no-folder"; return; }
+    local entries="" d base group mtime age prev=""
+    for d in "$DERIVED_DATA"/*/; do
+        d="${d%/}"; [ -d "$d" ] || continue
+        base="$(basename "$d")"
+        # Project folders are named <Name>-<28 letters>. The module caches are not.
+        echo "$base" | grep -Eq '^.+-[a-z]{28}$' || continue
+        group="${base%-*}"; mtime="$(newest_mtime "$d")"
+        entries="$entries$group"$'\t'"${mtime:-0}"$'\t'"$d"$'\n'
+    done
+    [ -n "$entries" ] || return
+    while IFS=$'\t' read -r group mtime d; do
+        age="$(age_days "$mtime")"
+        if [ "$group" = "$prev" ]; then
+            add_path_candidate derived-data "$d" "older-copy-${age}d" "$age"
+        elif [ "$age" -gt "$DAYS" ]; then
+            prev="$group"
+            add_path_candidate derived-data "$d" "unused-${age}d" "$age"
+        else
+            prev="$group"
+            log "action=KEEP kind=derived-data reason=newest-used-${age}d-ago target=\"$d\""
+        fi
+    done < <(printf '%s' "$entries" | sort -t$'\t' -k1,1 -k2,2nr)
+}
+
+plan_compiler_caches() {
+    log "action=STEP name=compiler-caches status=planning"
+    local name
+    for name in ModuleCache.noindex SDKExplicitPrecompiledModules SDKStatCaches.noindex SymbolCache.noindex CompilationCache.noindex; do
+        [ -d "$DERIVED_DATA/$name" ] && add_path_candidate compiler-caches "$DERIVED_DATA/$name" "rebuilt-on-next-build"
+    done
+}
+
+plan_device_support() {
+    log "action=STEP name=device-support status=planning"
+    [ -d "$DEVICE_SUPPORT" ] || { log "action=STEP name=device-support status=skipped reason=no-folder"; return; }
+    local entries="" d name model version key prev=""
+    for d in "$DEVICE_SUPPORT"/*/; do
+        d="${d%/}"; [ -d "$d" ] || continue
+        name="$(basename "$d")"; model="${name%% *}"; version="$(echo "$name" | awk '{print $2}')"
+        # Zero-padded version, so "26.10" sorts after "26.9".
+        key="$(echo "$version" | awk -F. '{ printf "%05d%05d%05d", $1, $2, $3 }')"
+        entries="$entries$model"$'\t'"$key"$'\t'"$d"$'\n'
+    done
+    [ -n "$entries" ] || return
+    while IFS=$'\t' read -r model key d; do
+        if [ "$model" = "$prev" ]; then
+            add_path_candidate device-support "$d" "older-ios-version"
+        else
+            prev="$model"
+            log "action=KEEP kind=device-support reason=newest-ios-version target=\"$d\""
+        fi
+    done < <(printf '%s' "$entries" | sort -t$'\t' -k1,1 -k2,2r)
+}
+
+plan_spm_cache() {
+    log "action=STEP name=spm-cache status=planning"
+    [ -d "$SPM_CACHE" ] || { log "action=STEP name=spm-cache status=skipped reason=no-folder"; return; }
+    local item
+    for item in "$SPM_CACHE"/*; do
+        [ -e "$item" ] && add_path_candidate spm-cache "$item" "download-cache"
+    done
+}
+
+step_title() {
+    case "$1" in
+        simulators) echo "📱 Simulators (unused for $DAYS days, or runtime removed)" ;;
+        derived-data) echo "🗂  DerivedData (older than $DAYS days, or an older copy of the same project)" ;;
+        compiler-caches) echo "⚙️  Compiler caches inside DerivedData" ;;
+        device-support) echo "📲 Device symbols (older iOS versions of the same device)" ;;
+        spm-cache) echo "📦 SwiftPM cache (packages are downloaded again on the next build)" ;;
+    esac
+}
+
+show_plan() {
+    local prev="" n step kind size age reason label target
+    while IFS=$'\t' read -r n step kind size age reason label target; do
+        if [ "$step" != "$prev" ]; then
+            echo ""; step_title "$step"; prev="$step"
+        fi
+        printf '  %3s)  %7s  %s  (%s)\n' "$n" "$(human "$size")" "$label" "$reason"
+    done < "$PLAN_FILE"
+    echo ""
+}
+
+# Turn what the user typed into the SELECTED list. Returns 1 if it makes no sense.
+parse_selection() {
+    local input toks tok lo hi i found sel=","
+    input="$(echo "$1" | tr 'A-Z' 'a-z' | tr -d ' ')"
+    SELECTED=","
+    case "$input" in ''|n|no|none|q|quit) return 0 ;; esac
+    IFS=',' read -ra toks <<< "$input"
+    for tok in "${toks[@]}"; do
+        case "$tok" in
+            a|all) for ((i = 1; i <= N_PLAN; i++)); do sel="$sel$i,"; done ;;
+            simulators|derived-data|device-support|spm-cache|compiler-caches)
+                found="$(awk -F'\t' -v s="$tok" '$2 == s { printf "%s,", $1 }' "$PLAN_FILE")"
+                [ -n "$found" ] || { echo "Nothing to remove in step: $tok"; return 1; }
+                sel="$sel$found" ;;
+            [0-9]*-[0-9]*)
+                lo="${tok%-*}"; hi="${tok#*-}"
+                case "$lo$hi" in *[!0-9]*) echo "Not understood: $tok"; return 1 ;; esac
+                if [ "$lo" -lt 1 ] || [ "$hi" -gt "$N_PLAN" ] || [ "$lo" -gt "$hi" ]; then
+                    echo "Out of range (1-$N_PLAN): $tok"; return 1
+                fi
+                for ((i = lo; i <= hi; i++)); do sel="$sel$i,"; done ;;
+            *[!0-9]*|'') echo "Not understood: $tok"; return 1 ;;
+            *)
+                if [ "$tok" -lt 1 ] || [ "$tok" -gt "$N_PLAN" ]; then
+                    echo "Out of range (1-$N_PLAN): $tok"; return 1
+                fi
+                sel="$sel$tok," ;;
+        esac
+    done
+    SELECTED="$sel"
+}
+
+is_selected() { case "$SELECTED" in *",$1,"*) return 0 ;; esac; return 1; }
+
+selected_kb() {
+    local n step kind size rest total=0
+    while IFS=$'\t' read -r n step kind size rest; do
+        is_selected "$n" && total=$((total + size))
+    done < "$PLAN_FILE"
+    echo "$total"
+}
+
+count_selected() { echo "$SELECTED" | tr -cd ',' | awk '{ print (length($0) > 1) ? length($0) - 1 : 0 }'; }
+
+ask() {
+    local answer=""
+    printf '%s' "$1"
+    read -r answer || answer=""
+    # A piped answer is not echoed by a terminal, so end the line ourselves.
+    [ -t 0 ] || echo ""
+    REPLY_TEXT="$answer"
+}
+
+choose_items() {
+    local input
+    while true; do
+        ask "Choose what to remove: all, none, numbers (1,3,5-8) or a step name > "
+        input="$REPLY_TEXT"
+        if parse_selection "$input"; then
+            log "action=SELECTION status=chosen input=\"$input\" selected=$(count_selected)"
+            return 0
+        fi
+        # When the input has ended (a pipe), asking again would loop forever.
+        [ -t 0 ] || { SELECTED=","; log "action=SELECTION status=invalid input=\"$input\""; return 0; }
+    done
+}
+
+confirm() {
+    [ "$ASSUME_YES" = true ] && return 0
+    ask "$1 [y/N] > "
+    case "$REPLY_TEXT" in y|Y|yes|YES) return 0 ;; esac
+    return 1
+}
+
+# Delete one planned item and log every stage of it.
+execute_item() {
+    local n="$1" step="$2" kind="$3" size="$4" age="$5" reason="$6" label="$7" target="$8" rc
+    log "action=DELETE kind=$kind status=started item=$n size_kb=$size age_days=$age reason=$reason name=\"$label\" target=\"$target\""
+    if [ "$kind" = "simulator" ]; then
+        xcrun simctl delete "$target" >/dev/null 2>&1; rc=$?
+    else
+        if ! is_safe_target "$target"; then
+            log "action=DELETE kind=$kind status=failed item=$n reason=unsafe-target target=\"$target\""
+            echo "  ⚠️  skipped (unsafe target): $label"; N_FAILED=$((N_FAILED + 1)); return
+        fi
+        rm -rf -- "$target"; rc=$?
+        [ $rc -eq 0 ] && [ -e "$target" ] && rc=1
+    fi
+    if [ $rc -eq 0 ]; then
+        log "action=DELETE kind=$kind status=ok item=$n size_kb=$size name=\"$label\" target=\"$target\""
+        echo "  removed $(human "$size")  $label"
+        N_DONE=$((N_DONE + 1)); DONE_KB=$((DONE_KB + size))
+    else
+        log "action=DELETE kind=$kind status=failed item=$n rc=$rc name=\"$label\" target=\"$target\""
+        echo "  ❌ failed (rc=$rc): $label"
+        N_FAILED=$((N_FAILED + 1))
+    fi
+}
+
+execute_selected() {
+    local n step kind size age reason label target busy=false
+    xcode_is_running && busy=true
+    while IFS=$'\t' read -r n step kind size age reason label target; do
+        if ! is_selected "$n"; then
+            log "action=DELETE kind=$kind status=declined item=$n name=\"$label\" target=\"$target\""
+            continue
+        fi
+        if [ "$busy" = true ] && [ "$kind" != "simulator" ]; then
+            log "action=DELETE kind=$kind status=blocked item=$n reason=xcode-running name=\"$label\" target=\"$target\""
+            echo "  ⏭️  skipped (Xcode or a build is running): $label"
+            continue
+        fi
+        execute_item "$n" "$step" "$kind" "$size" "$age" "$reason" "$label" "$target"
+    done < "$PLAN_FILE"
+}
+
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "🧹 MacCleaner Xcode Cleanup ($MODE)"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "Log: $LOG_FILE"
+
+FREE_BEFORE="$(free_kb)"
+log "action=RUN status=started days=$DAYS args=\"$ARGS\" xcode=\"$(xcodebuild -version 2>/dev/null | head -1)\" free_kb=$FREE_BEFORE"
+
+[ "$DO_SIMULATORS" = true ] && plan_simulators
+[ "$DO_DERIVED_DATA" = true ] && plan_derived_data
+[ "$DO_COMPILER_CACHES" = true ] && plan_compiler_caches
+[ "$DO_DEVICE_SUPPORT" = true ] && plan_device_support
+[ "$DO_SPM_CACHE" = true ] && plan_spm_cache
+
+if [ "$N_PLAN" -eq 0 ]; then
+    log "action=RUN status=finished items=0 failed=0 total_kb=0"
+    echo ""; echo "✅ Nothing to clean up."
+    exit 0
+fi
+
+show_plan
+echo "Found $N_PLAN items, about $(human "$PLAN_KB")."
+
+case "$MODE" in
+    dry-run)
+        log "action=RUN status=finished items=0 failed=0 planned=$N_PLAN planned_kb=$PLAN_KB"
+        echo "ℹ️  Nothing was deleted. Run in a terminal to choose items, or add --apply."
+        echo "Log: $LOG_FILE"
+        exit 0 ;;
+    apply)
+        parse_selection all
+        echo ""
+        confirm "Delete all $N_PLAN items (about $(human "$PLAN_KB"))?" || SELECTED="," ;;
+    interactive)
+        echo ""
+        choose_items
+        if [ "$(count_selected)" -gt 0 ]; then
+            echo ""
+            confirm "Delete $(count_selected) selected items (about $(human "$(selected_kb)"))?" || SELECTED=","
+        fi ;;
+esac
+
+if [ "$(count_selected)" -eq 0 ]; then
+    log "action=RUN status=finished items=0 failed=0 reason=nothing-selected planned=$N_PLAN"
+    echo "Cancelled. Nothing was deleted."
+    echo "Log: $LOG_FILE"
+    exit 0
+fi
+
+echo ""
+execute_selected
+
+FREE_AFTER="$(free_kb)"
+log "action=RUN status=finished items=$N_DONE failed=$N_FAILED total_kb=$DONE_KB planned=$N_PLAN free_before_kb=$FREE_BEFORE free_after_kb=$FREE_AFTER"
+echo ""
+echo "✅ Removed $N_DONE items, about $(human "$DONE_KB"). Failed: $N_FAILED."
+echo "Log: $LOG_FILE"
+[ "$N_FAILED" -eq 0 ]
