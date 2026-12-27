@@ -28,6 +28,7 @@
 #
 # Log: ~/Library/Logs/BuildBroom/android-cleanup.log
 
+# shellcheck disable=SC2034  # several variables are read by common.sh
 set -uo pipefail
 
 DAYS=30
@@ -40,13 +41,7 @@ GRADLE_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}"
 SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 AVD_DIR="${ANDROID_AVD_HOME:-${ANDROID_USER_HOME:-$HOME/.android}/avd}"
 STUDIO_CACHES="${BB_STUDIO_CACHES_DIR:-$HOME/Library/Caches/Google}"
-LOG_DIR="${BB_CLEANUP_LOG_DIR:-$HOME/Library/Logs/BuildBroom}"
-LOG_FILE="$LOG_DIR/android-cleanup.log"
-RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
-# shellcheck source=libexec/history.sh
-source "$(dirname "${BASH_SOURCE[0]}")/history.sh"
-NOW="$(date +%s)"
-
+LOG_FILE="${BB_CLEANUP_LOG_DIR:-$HOME/Library/Logs/BuildBroom}/android-cleanup.log"
 usage() { awk 'NR >= 3 && /^#/ { sub(/^# ?/, ""); print; next } NR >= 3 { exit }' "${BASH_SOURCE[0]}"; }
 
 while [[ $# -gt 0 ]]; do
@@ -72,34 +67,9 @@ for step in ${STEPS//,/ }; do
 done
 wanted() { case ",$STEPS," in *",$1,"*) return 0 ;; esac; return 1; }
 
-# A folder we delete from must be a full path well below the top, never empty or the home folder itself.
-usable_dir() {
-    case "$1" in ''|/|"$HOME"|"$HOME/") return 1 ;; /*/*) return 0 ;; esac
-    return 1
-}
+# shellcheck source=libexec/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-# We do not delete anything we cannot write down, so the log must be writable.
-if ! mkdir -p "$LOG_DIR" || ! touch "$LOG_FILE"; then echo "❌ Cannot write the log file: $LOG_FILE"; exit 1; fi
-log() { printf '%s run=%s %s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$RUN_ID" "$*" >> "$LOG_FILE"; }
-
-PLAN_FILE="$(mktemp)"
-trap 'rm -f "$PLAN_FILE"' EXIT
-N_PLAN=0; PLAN_KB=0
-
-size_kb() { du -sk -- "$1" 2>/dev/null | cut -f1; }
-human() {
-    awk -v k="${1:-0}" 'BEGIN {
-        if (k >= 1048576) printf "%.1fG", k / 1048576
-        else if (k >= 1024) printf "%.0fM", k / 1024
-        else printf "%dK", k
-    }'
-}
-# Days since anything changed inside a folder (three levels deep).
-idle_days() {
-    local newest
-    newest="$(find "$1" -maxdepth 3 -exec /usr/bin/stat -f %m {} + 2>/dev/null | sort -nr | head -1)"
-    echo $(( (NOW - ${newest:-$NOW}) / 86400 ))
-}
 is_running() { # gradle | studio | emulator
     if [ -n "${BB_ANDROID_RUNNING+set}" ]; then case " $BB_ANDROID_RUNNING " in *" $1 "*) return 0 ;; esac; return 1; fi
     case "$1" in
@@ -107,16 +77,6 @@ is_running() { # gradle | studio | emulator
         studio) pgrep -f 'Android Studio[^/]*\.app/Contents/MacOS' >/dev/null 2>&1 ;;
         emulator) pgrep -f 'qemu-system|/emulator/emulator' >/dev/null 2>&1 ;;
     esac
-}
-
-# kind, path, reason. Only a real folder (not a link) is ever listed.
-add() {
-    local kind="$1" path="$2" reason="$3" label="${4:-}" size
-    [ -d "$path" ] && [ ! -L "$path" ] || return 0
-    size="$(size_kb "$path")"; size="${size:-0}"
-    N_PLAN=$((N_PLAN + 1)); PLAN_KB=$((PLAN_KB + size))
-    printf '%s\t%s\t%s\t%s\t%s\n' "$kind" "$size" "$reason" "${label:-$(basename "$path")}" "$path" >> "$PLAN_FILE"
-    log "action=DELETE kind=$kind status=planned size_kb=$size reason=$reason target=\"$path\""
 }
 
 plan_gradle() {
@@ -222,22 +182,8 @@ plan_system_images() {
     done
 }
 
-FAILED=0; DONE=0; DONE_KB=0
-remove_planned() {
-    local kind size reason label path
-    while IFS=$'\t' read -r kind size reason label path; do
-        log "action=DELETE kind=$kind status=started target=\"$path\""
-        if [ -L "$path" ] || ! rm -rf -- "$path" || [ -e "$path" ]; then
-            log "action=DELETE kind=$kind status=failed target=\"$path\""
-            echo "  ❌ failed: $label"; FAILED=$((FAILED + 1)); continue
-        fi
-        # An emulator is a folder and a small .ini file beside it.
-        [ "$kind" = emulator ] && rm -f -- "${path%.avd}.ini"
-        log "action=DELETE kind=$kind status=ok size_kb=$size target=\"$path\""
-        history_record "${BB_SESSION:-$RUN_ID}" "$kind" "$size" "$label"
-        echo "  removed $(human "$size")  $label"; DONE=$((DONE + 1)); DONE_KB=$((DONE_KB + size))
-    done < "$PLAN_FILE"
-}
+# An emulator is a folder and a small .ini file beside it.
+after_removal() { [ "$1" = emulator ] && rm -f -- "${2%.avd}.ini"; return 0; }
 
 echo "🧹 BuildBroom Android Cleanup"
 wanted gradle && plan_gradle
@@ -245,29 +191,4 @@ wanted studio-caches && plan_studio_caches
 # Emulators are listed before images, so an image becomes free only on a later run.
 wanted emulators && plan_emulators
 wanted system-images && plan_system_images
-
-if [ "$N_PLAN" -eq 0 ]; then echo "✅ Nothing to clean up."; exit 0; fi
-
-echo
-while IFS=$'\t' read -r kind size reason label path; do
-    printf '  %7s  %-15s %s  (%s)\n' "$(human "$size")" "$kind" "$label" "$reason"
-done < "$PLAN_FILE"
-echo
-echo "Found $N_PLAN items, about $(human "$PLAN_KB")."
-
-if [ "$LIST_ONLY" = true ] || { [ "$APPLY" != true ] && [ ! -t 0 ]; }; then
-    echo "ℹ️  Nothing was deleted. Run in a terminal to be asked, or add --apply --yes."; exit 0
-fi
-if [ "$ASSUME_YES" != true ]; then
-    [ -t 0 ] || { echo "❌ --apply needs a terminal to ask first. Add --yes to skip the question."; exit 1; }
-    printf 'Delete all %s items? [y/N] > ' "$N_PLAN"
-    answer=""; read -r answer || answer=""
-    case "$answer" in y|Y|yes|YES) ;; *) echo "Cancelled. Nothing was deleted."; exit 0 ;; esac
-fi
-
-echo
-remove_planned
-echo
-echo "✅ Removed $DONE items, about $(human "$DONE_KB"). Failed: $FAILED."
-echo "Log: $LOG_FILE"
-[ "$FAILED" -eq 0 ]
+finish_cleanup

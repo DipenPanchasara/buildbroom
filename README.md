@@ -2,7 +2,7 @@
 
 <h1 align="center">BuildBroom</h1>
 <p align="center"><b>Disk cleanup for app developers on a Mac</b></p>
-<p align="center">iOS and Xcode, with Android (new, not yet tried on a real project). Flutter and React Native are planned.</p>
+<p align="center">iOS and Xcode, with Android and Flutter (new, not yet tried on real projects). React Native is planned.</p>
 
 BuildBroom removes what piles up on a developer Mac: old DerivedData, unused simulators, old device symbols, package caches and merged git worktrees. It lists merged branches so you can pick which to delete. It runs on your schedule, from the menu bar or the Terminal.
 
@@ -44,6 +44,23 @@ It is new: it is covered by tests but has not yet been tried on a real Android p
 | System image | No emulator uses it and it is older than 30 days | No |
 
 Never removed: your projects, SDK platforms, build tools, the NDK, downloaded dependencies, signing keys and adb keys. A step is skipped while Gradle, Android Studio or an emulator it affects is running.
+
+## Flutter
+
+Off until you turn it on. See what it would remove first:
+
+```bash
+buildbroom flutter --projects ~/code --dry-run
+```
+
+It is new: it is covered by tests but has not yet been tried on a real Flutter project.
+
+| Item | Removed only when | Step on by default |
+|---|---|---|
+| `build/` and `.dart_tool/` of a Flutter project | No other file in the project changed, and nothing was built, for 30 days | Yes |
+| Downloaded packages in the pub cache | You turn the step on and no globally activated tool uses the cache | No |
+
+Never removed: your source files, a build folder holding files tracked by git, and the Flutter SDK. It is skipped while a `flutter` command is running.
 
 ## The rules
 
@@ -127,6 +144,7 @@ The menu bar shows the same broom as the app icon. From left: ready, paused, wai
 | `buildbroom pause` / `resume` | Stop and restart the schedule |
 | `buildbroom worktrees`, `branches`, `xcode` | One cleanup on its own (`--help` for options) |
 | `buildbroom android` | Android cleanup on its own (`--help` for steps) |
+| `buildbroom flutter` | Flutter cleanup on its own |
 | `buildbroom history` | What past runs removed and how much. `buildbroom history 1` lists the newest run |
 | `buildbroom logs` / `uninstall` | Open the logs, or remove BuildBroom |
 
