@@ -1,0 +1,95 @@
+# MacCleaner
+
+Scheduled cleanup for developer Macs. It removes what piles up and is safe to remove:
+
+- **Git worktrees** whose branch is already in main
+- **Branches** (local and remote) whose pull request is merged
+- **Xcode leftovers**: old DerivedData copies, old device symbols, unused simulators, compiler and package caches
+
+It runs on a schedule you choose, tells you with a notification when it starts and when it finishes (with numbers), and never closes Xcode while you are working in it.
+
+Plain shell scripts and one small macOS overlay. No dependencies to install except what you already use as a developer (`git`, and `gh` for branch cleanup).
+
+## Install
+
+```bash
+git clone <this repository> && cd MacCleaner
+./scripts/install.sh
+```
+
+Run it inside a git repository to have its worktrees and branches cleaned, or pass `--repo <path>` (repeat for more).
+
+The installer:
+
+1. **Checks your Mac**: macOS version, system tools, `git`, the GitHub CLI and its sign-in, Xcode, a desktop session.
+2. **Offers fixes** for what is missing (for example `brew install gh`, `gh auth login`, the command line tools), and leaves out any cleanup this Mac cannot do, saying why.
+3. **Asks only what applies**: what to clean, how often (daily, weekly, monthly), which days and time, whether Xcode may be closed, and what warning you want first.
+4. **Tests what only you can confirm**: sends a test notification and shows a 5 second preview of the full-screen warning.
+5. **Installs** two launchd agents and a copy of the scripts in `~/Library/Application Support/MacCleaner`.
+
+Useful commands:
+
+| Command | What it does |
+|---|---|
+| `./scripts/install.sh --check` | Report what is ready and what is missing. Changes nothing. |
+| `./scripts/install.sh --configure` | Change the settings of an installed schedule. |
+| `./scripts/install.sh --yes --frequency daily --time 07:30` | No questions: use detected defaults and your flags. |
+| `./scripts/install.sh --dry-run` | Show what would be written. |
+| `./scripts/install.sh --status` | Installed? Settings? Last run? |
+| `./scripts/install.sh --uninstall` | Stop the schedule and remove the copy. Logs stay. |
+| `./scripts/cleanup_scheduled.sh --dry-run --repo <path>` | List what a run would remove. Deletes nothing. |
+
+Run `./scripts/install.sh --help` for every setting.
+
+## When does it close Xcode?
+
+Only at a safe moment. The Xcode step waits and tries again every 30 minutes (up to 24 hours, then it skips that run) while:
+
+- a build or test is running, or
+- Xcode is open and you used the Mac in the last 10 minutes, or
+- you turned "close Xcode" off and Xcode is open.
+
+Otherwise a full-screen warning counts down 2 minutes with **Start now**, **Postpone 1 hour** and **Skip this run**. Then Xcode is asked to quit. It is never force-quit: if Xcode asks to save changes, the step waits. The warning can be a notification instead, or off.
+
+## Safety
+
+- Every script lists first and deletes only with `--apply`. Without a terminal it only lists, unless `--apply --yes`.
+- A branch is removed only when a merged pull request ends at that branch tip (or the tip is already in main). Branches with new commits, open pull requests, or checked out anywhere are kept.
+- A worktree is removed only when its branch is in main, it has no changes, it is not locked, and no running program uses it. Squash-merged branches are kept (use the branch script for those).
+- Simulator runtimes, Archives and booted simulators are never touched. Protect simulators by name with `--keep-simulators`.
+- Every operation is written to `~/Library/Logs/MacCleaner/`. A deleted branch can be restored from the sha in the log: `git branch <name> <sha>`.
+
+## Settings file
+
+`~/Library/Application Support/MacCleaner/cleanup.conf`, one `KEY=value` per line. It is read as text and never run. Edit it or use `--configure`.
+
+| Key | Values | Default |
+|---|---|---|
+| `TASKS` | `worktrees,branches,xcode` | what this Mac can do |
+| `FREQUENCY`, `SCHEDULE_DAYS`, `TIME_OF_DAY` | daily / weekly / monthly; weekdays `0-6` or day `1-28`; `HH:MM` | weekly, Sunday, 10:00 |
+| `BRANCH_SCOPE` | `local`, `remote`, `both` | `both` |
+| `XCODE_STEPS`, `XCODE_DAYS` | `all`, `default` or a list; age in days | `all`, `30` |
+| `CLOSE_XCODE`, `WARNING`, `WARN_SECONDS` | `yes`/`no`; `fullscreen`/`notification`/`none`; seconds | `yes`, `fullscreen`, `120` |
+| `IDLE_MINUTES`, `RETRY_MINUTES`, `GIVE_UP_HOURS` | numbers | `10`, `30`, `24` |
+| `KEEP_BRANCHES`, `KEEP_WORKTREES`, `KEEP_SIMULATORS` | comma separated names | empty |
+| `NOTIFY` | `yes`/`no` | `yes` |
+| `REPO` | comma separated git repository paths | the repository you installed from |
+
+## Permissions
+
+- **Notifications**: macOS shows notifications from scripts under *Script Editor*. Turn them on in System Settings > Notifications. The installer tests this.
+- **Automation**: asking Xcode to quit needs *Automation* permission, which macOS can only request while Xcode is open. Run `./scripts/install.sh --check` with Xcode open to confirm.
+- **Background items**: macOS 13 and later may show "Background Items Added". Keep it allowed in System Settings > General > Login Items & Extensions.
+- The Mac must be awake. If it was asleep at the set time, the job runs when it wakes.
+
+## Development
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+The tests use fake `osascript`, `gh` and `xcode-select`, so nothing shows a real notification or window. `osascript -l JavaScript scripts/cleanup_warning.js 30 "Test" --render out.png` draws the warning layout to a picture without showing it.
+
+## Status
+
+Tested on macOS 27.2.1 only. Issues and reports from other macOS versions are welcome.
