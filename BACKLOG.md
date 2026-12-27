@@ -10,7 +10,7 @@ Updated after each piece of work. Status: **Done**, **In review** (in an open pu
 | 2 | One check script for contributors: style, lint and tests | Done | [Pull request 3](https://github.com/DipenPanchasara/buildbroom/pull/3) |
 | 3 | Run summary and history | Done | Terminal and menu bar app |
 | 4 | Rename to a cross-platform name | Done | BuildBroom |
-| 5 | Show the app icon on notifications | In review | Falls back to Script Editor without the app |
+| 5 | Show the app icon on notifications | Done | Falls back to Script Editor without the app |
 | 6 | Android support | Next | After the notification icon |
 | 7 | Flutter support | Planned | Starts when Android works |
 | 8 | React Native support | Planned | Starts when Flutter works |
