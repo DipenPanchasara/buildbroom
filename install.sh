@@ -48,6 +48,7 @@ build_app() {
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
+    <key>BuildBroomNotifications</key><true/>
 </dict>
 </plist>
 EOF

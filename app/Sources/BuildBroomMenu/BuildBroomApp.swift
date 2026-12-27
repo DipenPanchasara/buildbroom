@@ -100,6 +100,9 @@ struct BuildBroomApp: App {
 @main
 enum Main {
     static func main() {
+        if let index = CommandLine.arguments.firstIndex(of: "--notify"), index + 2 < CommandLine.arguments.count {
+            Notifier.send(title: CommandLine.arguments[index + 1], message: CommandLine.arguments[index + 2])
+        }
         // `--render-menu-icons out.png` draws the four menu bar states, enlarged.
         if let index = CommandLine.arguments.firstIndex(of: "--render-menu-icons"), index + 1 < CommandLine.arguments.count {
             renderMenuIcons(to: CommandLine.arguments[index + 1])

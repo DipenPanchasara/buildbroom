@@ -193,8 +193,7 @@ notify() {
     log "notify title=\"$title\" message=\"$message\""
     [ "$NOTIFY" = true ] || return 0
     if [ -n "$NOTIFY_CMD" ]; then $NOTIFY_CMD "$title" "$message" >/dev/null 2>&1; return 0; fi
-    local t="${title//\"/\\\"}" m="${message//\"/\\\"}"
-    osascript -e "display notification \"$m\" with title \"$t\"" >/dev/null 2>&1 || true
+    bash "$SCRIPT_DIR/notify.sh" "$title" "$message" >/dev/null 2>&1 || true
 }
 
 free_kb() {
