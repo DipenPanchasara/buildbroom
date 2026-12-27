@@ -23,6 +23,10 @@ struct MenuContent: View {
                 Task { await model.preview(); bringToFront("output") }
             }.disabled(model.isBusy)
             Button(model.isPaused ? "Resume Schedule" : "Pause Schedule") { model.togglePause() }
+            Button("History…") {
+                model.loadHistory()
+                bringToFront("history")
+            }
         } else {
             Button("Set Up…") { model.openSetupInTerminal() }
         }
@@ -87,6 +91,7 @@ struct XcSweepApp: App {
             .windowResizability(.contentSize)
         Window("XcSweep", id: "output") { OutputView(model: model) }
         Window("XcSweep Branches", id: "branches") { BranchReviewView(model: model) }
+        Window("XcSweep History", id: "history") { HistoryView(model: model) }
     }
 
     init() {}
@@ -103,6 +108,11 @@ enum Main {
         // `--render-preview out.png` draws the Run Now list with made-up folders.
         if let index = CommandLine.arguments.firstIndex(of: "--render-preview"), index + 1 < CommandLine.arguments.count {
             renderPreview(to: CommandLine.arguments[index + 1])
+            return
+        }
+        // `--render-history out.png` draws the history window with made-up runs.
+        if let index = CommandLine.arguments.firstIndex(of: "--render-history"), index + 1 < CommandLine.arguments.count {
+            renderHistory(to: CommandLine.arguments[index + 1])
             return
         }
         // `--render-branches out.png` draws the branch window with made-up branches.
@@ -153,6 +163,23 @@ enum Main {
         """
         model.offersClean = true
         render(OutputView(model: model), width: 640, height: 380, to: path)
+    }
+
+    @MainActor
+    private static func renderHistory(to path: String) {
+        _ = NSApplication.shared
+        let model = AppModel()
+        model.history = CleanupRun.parse("""
+        1797762600\ta\trun\t0\tscheduled
+        1797762601\ta\tsimulator\t911360\tiPad Air [iOS-26-0]
+        1798367400\tb\trun\t0\tscheduled
+        1798367401\tb\tsimulator\t1258291\tiPhone 15 [iOS-18-2]
+        1798367402\tb\tderived-data\t2516582\tWeatherApp-abcdefghijklmnopqrstuvwxyzab
+        1798367403\tb\tdevice-support\t5347737\tiPhone15,4 26.1 (23B82)
+        1798367404\tb\tworktree\t184320\tfix-login
+        """)
+        model.expandedRuns = ["b"]
+        render(HistoryView(model: model), width: 620, height: 380, to: path)
     }
 
     @MainActor

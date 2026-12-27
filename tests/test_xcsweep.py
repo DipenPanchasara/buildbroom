@@ -59,6 +59,13 @@ class CleanupXcodeTests(unittest.TestCase):
         self.assertIn("mode=dry-run action=DELETE kind=derived-data status=planned", self.log_text())
         self.assertIn(str(old), self.log_text())
 
+    def test_only_what_was_removed_is_added_to_the_history(self):
+        self.project("Dash", "a", 40)
+        self.run_script("--derived-data", "--dry-run")
+        self.assertFalse((self.log.parent / "history.tsv").exists())
+        self.run_script("--derived-data", "--apply", "--yes")
+        self.assertRegex((self.log.parent / "history.tsv").read_text(), r"\tderived-data\t\d+\tDash-a+\n")
+
     def test_apply_needs_a_terminal_or_yes(self):
         old = self.project("Dash", "a", 40)
         result = self.run_script("--derived-data", "--apply")
@@ -579,6 +586,7 @@ class CleanupWorktreesTests(unittest.TestCase):
         self.assertFalse(done.exists())
         self.assertIn("Removed 1 worktrees", result.stdout)
         self.assertIn("status=ok", self.log_text())
+        self.assertRegex((self.log.parent / "history.tsv").read_text(), r"\tworktree\t\d+\tdone \(")
 
     def test_the_branch_is_left_for_cleanup_branches(self):
         self.worktree("done")
@@ -718,6 +726,33 @@ class CleanupScheduledTests(unittest.TestCase):
     def state(self):
         path = self.logs / "scheduled-cleanup.state"
         return dict(line.split("=", 1) for line in path.read_text().splitlines()) if path.exists() else {}
+
+    def history(self, *args):
+        env = dict(self.base_env(), XS_CLEANUP_LOG_DIR=str(self.logs))
+        return subprocess.run(["bash", str(HERE / "history.sh"), *args], env=env,
+                              capture_output=True, text=True).stdout
+
+    def test_history_adds_up_what_each_run_removed(self):
+        self.logs.mkdir(parents=True, exist_ok=True)
+        (self.logs / "history.tsv").write_text(
+            "1798000000\ta\trun\t0\tscheduled\n"
+            "1798000001\ta\tsimulator\t1048576\tOld phone\n"
+            "1798000002\ta\tderived-data\t1048576\tApp-x\n"
+            "1798000900\tb\tlocal-branch\t0\tfix 1234567\n")
+        listed = self.history()
+        self.assertIn("by hand    1 item, about 0K: 1 branch", listed)
+        self.assertIn("scheduled  2 items, about 2.0G: 1 simulator, 1 build folder", listed)
+        self.assertLess(listed.index("by hand"), listed.index("scheduled"))
+        self.assertIn("Total: 3 items, about 2.0G, in 2 runs.", listed)
+        self.assertIn("Old phone", self.history("2"))
+        self.assertIn("No run number 9.", self.history("9"))
+
+    def test_a_run_is_recorded_and_a_dry_run_is_not(self):
+        self.run_script("--dry-run")
+        self.assertIn("No runs recorded yet.", self.history())
+        done = self.run_script("--scheduled")
+        self.assertIn("Summary: nothing removed", done.stdout)
+        self.assertIn("scheduled  nothing removed", self.history())
 
     def test_a_quiet_mac_runs_everything_and_reports_numbers(self):
         result = self.run_script("--now")

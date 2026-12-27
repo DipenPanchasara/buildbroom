@@ -47,6 +47,8 @@ LOG_FILE="$LOG_DIR/worktree-cleanup.log"
 BUSY_FILE="${XS_BUSY_FOLDERS_FILE:-}"
 
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
+# shellcheck source=libexec/history.sh
+source "$(dirname "${BASH_SOURCE[0]}")/history.sh"
 ARGS="$*"
 MODE=""
 N_PLAN=0
@@ -206,9 +208,11 @@ plan() {
 # --- Doing the work -------------------------------------------------------------
 
 remove_one() {
-    local n="$1" dir="$2" branch="$3" sha="$4" out
+    local n="$1" dir="$2" branch="$3" sha="$4" out size
     log "action=DELETE kind=worktree status=started item=$n branch=\"$branch\" sha=$sha target=\"$dir\""
+    size="$(du -sk -- "$dir" 2>/dev/null | cut -f1)"
     if out="$(git worktree remove "$dir" 2>&1)"; then
+        history_record "${XS_SESSION:-$RUN_ID}" worktree "${size:-0}" "$branch ($dir)"
         N_DONE=$((N_DONE + 1)); log "action=DELETE kind=worktree status=ok item=$n branch=\"$branch\" target=\"$dir\""
         echo "  removed  $branch  ($dir)"
     else

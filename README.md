@@ -14,6 +14,7 @@ XcSweep removes what piles up on a developer Mac: old DerivedData, unused simula
 - **Safe with Xcode open.** It waits while you build or work, and warns you full screen before asking Xcode to quit.
 - **Several Xcode copies.** Release and beta versions are all covered.
 - **Branches are your choice.** Tick the merged ones to delete, on this Mac or on GitHub.
+- **History.** Each run ends with a summary, and past runs are listed with what they removed.
 - **Everything is logged**, and a deleted branch can be restored from the log.
 
 | Settings | Branches |
@@ -21,6 +22,8 @@ XcSweep removes what piles up on a developer Mac: old DerivedData, unused simula
 | ![Settings](docs/screenshots/settings.png) | ![Review Branches](docs/screenshots/branches.png) |
 
 ![The warning before Xcode closes](docs/screenshots/warning.png)
+
+![History of past runs](docs/screenshots/history.png)
 
 ## The rules
 
@@ -88,6 +91,7 @@ The menu bar shows the same broom as the app icon. From left: ready, paused, wai
 | Run Now… | Shows what would be removed, then **Clean Now** |
 | Review Branches… | Tick the merged branches to delete |
 | Preview What Would Be Removed… | Lists only. Deletes nothing |
+| History… | Past runs, what each removed and how much |
 | Pause / Resume Schedule | Skips scheduled runs until you resume |
 | Settings… | Schedule, what to clean, repositories and warnings |
 | Check Setup… | Reports what is ready and what is missing |
@@ -102,6 +106,7 @@ The menu bar shows the same broom as the app icon. From left: ready, paused, wai
 | `xcsweep run --dry-run` / `--now` | List only, or list, ask and clean |
 | `xcsweep pause` / `resume` | Stop and restart the schedule |
 | `xcsweep worktrees`, `branches`, `xcode` | One cleanup on its own (`--help` for options) |
+| `xcsweep history` | What past runs removed and how much. `xcsweep history 1` lists the newest run |
 | `xcsweep logs` / `uninstall` | Open the logs, or remove XcSweep |
 
 `xcsweep setup --help` lists every setting. Settings are in `~/Library/Application Support/XcSweep/cleanup.conf`, one `KEY=value` per line, read as text and never run.

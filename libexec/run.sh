@@ -78,6 +78,7 @@ DRY_RUN=false
 ASSUME_YES=false
 FORCE_ASK=false
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
+XS_SESSION="$RUN_ID"
 
 usage() { awk 'NR >= 3 && /^#/ { sub(/^# ?/, ""); print; next } NR >= 3 { exit }' "${BASH_SOURCE[0]}"; }
 
@@ -99,6 +100,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [ -z "$ACTION" ]; then usage; exit 1; fi
+
+# shellcheck source=libexec/history.sh
+source "$SCRIPT_DIR/history.sh"
 
 # --- Settings -------------------------------------------------------------------
 
@@ -260,7 +264,9 @@ run_script() {
 problem() {
     local seen; seen="$(state_get problems)"
     echo "⚠️  $1"; log "problem=\"$1\""
-    [ "$DRY_RUN" = true ] || state_set problems "${seen:+$seen; }$1"
+    [ "$DRY_RUN" = true ] && return 0
+    state_set problems "${seen:+$seen; }$1"
+    history_record "$XS_SESSION" problem 0 "$1"
 }
 
 # --- Steps ----------------------------------------------------------------------
@@ -386,6 +392,7 @@ finish() {
     notify "$title" "$removed Freed $(gb "$freed") GB, $(gb "$after") GB free.$extra"
     state_set last_result "$removed Freed $(gb "$freed") GB.$extra"
     state_set last_run "$(now)"
+    bash "$SCRIPT_DIR/history.sh" --session "$XS_SESSION"
     [ -n "$problems" ] || state_set last_success "$(now)"
     state_clear pending_since; state_clear postponed_until; state_clear git_done; state_clear wait_notified
     log "finished freed_kb=$freed free_kb=$after"
@@ -407,6 +414,7 @@ started="$(now)"
 case "$ACTION" in
     scheduled|now)
         if [ "$DRY_RUN" != true ]; then
+            export XS_SESSION="$RUN_ID"; state_set session "$XS_SESSION"; history_record "$XS_SESSION" run 0 "$ACTION"
             state_set pending_since "$started"; state_clear postponed_until; state_clear git_done; state_clear wait_notified; state_clear xcode; state_clear problems; state_clear branches_waiting
             [ -z "$INVALID" ] || problem "Skipped because of a setting:$INVALID"
             state_set free_before_kb "$(free_kb)"
@@ -415,6 +423,7 @@ case "$ACTION" in
     retry)
         pending="$(state_get pending_since)"
         [ -n "$pending" ] || exit 0
+        XS_SESSION="$(state_get session)"; export XS_SESSION="${XS_SESSION:-$RUN_ID}"
         if [ "$(now)" -ge $(( pending + GIVE_UP_HOURS * 3600 )) ]; then
             notify "XcSweep skipped" "Xcode step skipped this run: it kept waiting for $GIVE_UP_HOURS hours."
             state_clear pending_since; state_clear postponed_until; state_clear git_done
