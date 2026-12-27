@@ -160,6 +160,7 @@ is_protected() {
     local name="$1" keep
     for keep in "${KEEP_NAMES[@]}"; do
         # Unquoted on purpose: the protected name may be a pattern.
+        # shellcheck disable=SC2254
         case "$name" in $keep) return 0 ;; esac
     done
     [ -n "$DEFAULT_BRANCH" ] && [ "$name" = "$DEFAULT_BRANCH" ] && return 0
