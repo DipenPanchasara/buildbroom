@@ -6,14 +6,14 @@
 # Every planned, kept, declined and deleted item is written to a log file.
 #
 # Usage:
-#   ./scripts/cleanup_xcode.sh                  # in a terminal: list, choose, confirm
-#   ./scripts/cleanup_xcode.sh --dry-run        # list only, delete nothing
-#   ./scripts/cleanup_xcode.sh --apply          # list, then one question to delete all
-#   ./scripts/cleanup_xcode.sh --apply --yes    # delete all, no questions (automation)
-#   ./scripts/cleanup_xcode.sh --simulators --days 60
-#   ./scripts/cleanup_xcode.sh --all            # include SwiftPM and compiler caches
-#   ./scripts/cleanup_xcode.sh --keep "iPhone 17"    # protect one more simulator name
-#   ./scripts/cleanup_xcode.sh --history        # show the log path and its last lines
+#   maccleaner xcode                  # in a terminal: list, choose, confirm
+#   maccleaner xcode --dry-run        # list only, delete nothing
+#   maccleaner xcode --apply          # list, then one question to delete all
+#   maccleaner xcode --apply --yes    # delete all, no questions (automation)
+#   maccleaner xcode --simulators --days 60
+#   maccleaner xcode --all            # include SwiftPM and compiler caches
+#   maccleaner xcode --keep "iPhone 17"    # protect one more simulator name
+#   maccleaner xcode --history        # show the log path and its last lines
 #
 # Without a terminal (a pipe, a scheduled job) it only lists, unless --apply --yes.
 # --choose reads your choice from standard input even when it is not a terminal.

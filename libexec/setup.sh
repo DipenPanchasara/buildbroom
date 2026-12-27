@@ -13,13 +13,13 @@
 #     so the schedule keeps working when you switch branches or remove a worktree
 #
 # Usage:
-#   ./scripts/install.sh                  # in a terminal: check, ask, test, install
-#   ./scripts/install.sh --check          # only report what is ready and what is missing
-#   ./scripts/install.sh --configure      # change the settings of an installed schedule
-#   ./scripts/install.sh --yes            # no questions: use the detected defaults and your flags
-#   ./scripts/install.sh --dry-run        # show what would be written, change nothing
-#   ./scripts/install.sh --status         # installed? settings? last run?
-#   ./scripts/install.sh --uninstall      # stop the schedule and remove the copy
+#   maccleaner setup                  # in a terminal: check, ask, test, install
+#   maccleaner setup --check          # only report what is ready and what is missing
+#   maccleaner setup --configure      # change the settings of an installed schedule
+#   maccleaner setup --yes            # no questions: use the detected defaults and your flags
+#   maccleaner setup --dry-run        # show what would be written, change nothing
+#   maccleaner setup --status         # installed? settings? last run?
+#   maccleaner setup --uninstall      # stop the schedule and remove the copy
 #
 # Settings (each also asked in the terminal; flags skip the question):
 #   --frequency daily|weekly|monthly        default weekly
@@ -54,7 +54,11 @@ SUPPORT_DIR="${MC_SUPPORT_DIR:-$HOME/Library/Application Support/MacCleaner}"
 AGENTS_DIR="${MC_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
 LOG_DIR="${MC_CLEANUP_LOG_DIR:-$HOME/Library/Logs/MacCleaner}"
 CONFIG_FILE="$SUPPORT_DIR/cleanup.conf"
-FILES=(cleanup_scheduled.sh cleanup_worktrees.sh cleanup_branches.sh cleanup_xcode.sh cleanup_warning.js)
+FILES=(run.sh worktrees.sh branches.sh xcode.sh warning.js)      # copied from this folder to $SUPPORT_DIR/libexec
+APP_PATH="${MC_APP_PATH:-$HOME/Applications/MacCleaner.app}"
+MENU_LABEL="com.maccleaner.menubar"
+MENU_PLIST="$AGENTS_DIR/$MENU_LABEL.plist"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 MIN_MACOS=12
 CORE_TOOLS=(osascript launchctl plutil pgrep ioreg lsof awk sed df git)
 
@@ -278,7 +282,7 @@ test_notification() {
 test_warning() {
     in_list xcode "$TASKS" && [ "$CLOSE_XCODE" = "yes" ] && [ "$WARNING" = "fullscreen" ] || return 0
     ask_yes "Show a 5 second preview of the full-screen warning?" y || return 0
-    osascript -l JavaScript "$SCRIPT_DIR/cleanup_warning.js" 5 "Preview: this is what you see before Xcode closes." >/dev/null 2>&1
+    osascript -l JavaScript "$SCRIPT_DIR/warning.js" 5 "Preview: this is what you see before Xcode closes." >/dev/null 2>&1
     if ask_yes "Did it cover the screen and count down?" y; then return 0; fi
     warn "The full-screen warning did not show. A notification and a wait will be used instead."
     WARNING=notification
@@ -441,7 +445,7 @@ plist_text() {
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
-        <string>$SUPPORT_DIR/cleanup_scheduled.sh</string>
+        <string>$SUPPORT_DIR/libexec/run.sh</string>
         <string>$mode</string>
     </array>
 $schedule
@@ -463,6 +467,51 @@ $schedule
 EOF
 }
 
+# --- The maccleaner command and the menu bar app ------------------------------
+
+LINK_DIRS=("${MC_BIN_DIR:-/opt/homebrew/bin}" "${MC_BIN_DIR:-/usr/local/bin}" "${MC_BIN_DIR:-$HOME/.local/bin}")
+# The first folder that is on PATH and writable; otherwise ~/.local/bin.
+link_dir() {
+    local d
+    if [ -n "${MC_BIN_DIR:-}" ]; then echo "$MC_BIN_DIR"; return; fi
+    for d in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
+        case ":$PATH:" in *":$d:"*) if [ -d "$d" ] && [ -w "$d" ]; then echo "$d"; return; fi ;; esac
+    done
+    echo "$HOME/.local/bin"
+}
+COMMAND_NOTE=""; MENU_INSTALLED=false
+install_command_link() {
+    local dir; dir="$(link_dir)"
+    if mkdir -p "$dir" && ln -sf "$SUPPORT_DIR/bin/maccleaner" "$dir/maccleaner"; then
+        case ":$PATH:" in *":$dir:"*) ;; *) COMMAND_NOTE="Add $dir to your PATH to use the maccleaner command: export PATH=\"$dir:\$PATH\"" ;; esac
+    else warn "Could not link the maccleaner command into $dir"; fi
+}
+install_menu_agent() {
+    [ -d "$APP_PATH" ] || return 0
+    cat > "$MENU_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$MENU_LABEL</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/open</string>
+        <string>-a</string>
+        <string>$APP_PATH</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>
+EOF
+    plutil -lint "$MENU_PLIST" >/dev/null || return 0
+    launchctl_run bootout "$DOMAIN/$MENU_LABEL" >/dev/null 2>&1 || true
+    launchctl_run bootstrap "$DOMAIN" "$MENU_PLIST" >/dev/null 2>&1 || true
+    MENU_INSTALLED=true
+}
+
 # --- Actions --------------------------------------------------------------------
 
 case "$ACTION" in
@@ -475,13 +524,19 @@ case "$ACTION" in
         done
         [ -d "$SUPPORT_DIR" ] && echo "Scripts: $SUPPORT_DIR" || echo "Scripts: not copied"
         if [ -f "$CONFIG_FILE" ]; then echo; echo "Settings ($CONFIG_FILE):"; sed 's/^/  /' "$CONFIG_FILE"; fi
-        if [ -f "$SUPPORT_DIR/cleanup_scheduled.sh" ]; then echo; bash "$SUPPORT_DIR/cleanup_scheduled.sh" --status; fi
+        if [ -f "$SUPPORT_DIR/libexec/run.sh" ]; then echo; bash "$SUPPORT_DIR/libexec/run.sh" --status; fi
+        [ -d "$APP_PATH" ] && echo "Menu bar app: $APP_PATH" || echo "Menu bar app: not installed"
         exit 0 ;;
     uninstall)
-        if [ "$DRY_RUN" = true ]; then echo "Would stop and remove: $PLIST, $RETRY_PLIST, $SUPPORT_DIR"; exit 0; fi
-        for l in "$LABEL" "$RETRY_LABEL"; do
+        if [ "$DRY_RUN" = true ]; then echo "Would stop and remove: $PLIST, $RETRY_PLIST, $MENU_PLIST, $APP_PATH, the maccleaner command, $SUPPORT_DIR"; exit 0; fi
+        for l in "$LABEL" "$RETRY_LABEL" "$MENU_LABEL"; do
             launchctl_run bootout "$DOMAIN/$l" >/dev/null 2>&1 || true
             rm -f "$AGENTS_DIR/$l.plist"
+        done
+        osascript -e 'tell application "MacCleaner" to quit' >/dev/null 2>&1 || true
+        rm -rf "$APP_PATH"
+        for d in "${LINK_DIRS[@]}"; do
+            if [ -L "$d/maccleaner" ] && [ "$(readlink "$d/maccleaner")" = "$SUPPORT_DIR/bin/maccleaner" ]; then rm -f "$d/maccleaner"; fi
         done
         rm -rf "$SUPPORT_DIR"
         echo "✅ MacCleaner removed. Logs stay in $LOG_DIR."
@@ -515,6 +570,7 @@ if [ "$INTERACTIVE" = true ] && [ "$DRY_RUN" != true ] && [ "${MC_SKIP_LIVE_CHEC
 fi
 
 for f in "${FILES[@]}"; do [ -f "$SCRIPT_DIR/$f" ] || { bad "Missing script: $SCRIPT_DIR/$f"; exit 1; }; done
+[ -f "$ROOT_DIR/bin/maccleaner" ] || { bad "Missing script: $ROOT_DIR/bin/maccleaner"; exit 1; }
 
 say
 say "Summary"
@@ -529,7 +585,8 @@ say "  Waits:     while a build runs or you used the Mac in the last $IDLE_MINUT
 say "  Repositories: ${REPO:-none}"
 
 if [ "$DRY_RUN" = true ]; then
-    say; say "Would copy ${FILES[*]} and cleanup.conf to: $SUPPORT_DIR"
+    say; say "Would copy bin/maccleaner and ${FILES[*]} to: $SUPPORT_DIR, and link the maccleaner command into $(link_dir)"
+    [ -d "$APP_PATH" ] && say "Would start the menu bar app at login ($APP_PATH)"
     say; say "--- $CONFIG_FILE"; write_config
     say; say "--- $PLIST"; plist_text "$LABEL" "--scheduled" "$(weekly_schedule)"
     say; say "--- $RETRY_PLIST"; plist_text "$RETRY_LABEL" "--retry" "$(retry_schedule)"
@@ -537,9 +594,11 @@ if [ "$DRY_RUN" = true ]; then
 fi
 if [ "$INTERACTIVE" = true ] && ! ask_yes "Install this?" y; then say "Nothing changed."; exit 0; fi
 
-mkdir -p "$SUPPORT_DIR" "$AGENTS_DIR" "$LOG_DIR" || exit 1
-for f in "${FILES[@]}"; do cp "$SCRIPT_DIR/$f" "$SUPPORT_DIR/$f" || exit 1; done
-chmod +x "$SUPPORT_DIR"/*.sh
+mkdir -p "$SUPPORT_DIR/bin" "$SUPPORT_DIR/libexec" "$AGENTS_DIR" "$LOG_DIR" || exit 1
+for f in "${FILES[@]}"; do cp "$SCRIPT_DIR/$f" "$SUPPORT_DIR/libexec/$f" || exit 1; done
+cp "$ROOT_DIR/bin/maccleaner" "$SUPPORT_DIR/bin/maccleaner" || exit 1
+chmod +x "$SUPPORT_DIR"/libexec/*.sh "$SUPPORT_DIR/bin/maccleaner"
+install_command_link
 write_config > "$CONFIG_FILE"
 plist_text "$LABEL" "--scheduled" "$(weekly_schedule)" > "$PLIST"
 plist_text "$RETRY_LABEL" "--retry" "$(retry_schedule)" > "$RETRY_PLIST"
@@ -550,10 +609,13 @@ for l in "$LABEL" "$RETRY_LABEL"; do
     launchctl_run bootstrap "$DOMAIN" "$AGENTS_DIR/$l.plist" || { bad "launchctl could not load $l"; exit 1; }
 done
 
+install_menu_agent
 say
 say "✅ Cleanup installed: $(describe_schedule)."
 say "   Settings:   $CONFIG_FILE  (change them with --configure, or edit the file)"
 say "   Log:        $LOG_DIR/scheduled-cleanup.log"
-say "   Try it now: bash \"$SUPPORT_DIR/cleanup_scheduled.sh\" --dry-run"
+say "   Try it now: maccleaner run --dry-run"
+[ "$MENU_INSTALLED" = true ] && say "   Menu bar:   the MacCleaner icon starts at every login (change settings from its menu)"
+[ -n "$COMMAND_NOTE" ] && say "   $COMMAND_NOTE"
 [ "$MACOS_MAJOR" -ge 13 ] && say "   macOS may show 'Background Items Added'. Keep it allowed: System Settings > General > Login Items & Extensions."
 exit 0

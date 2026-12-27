@@ -6,13 +6,13 @@
 # to its own log file.
 #
 # Usage:
-#   ./scripts/cleanup_worktrees.sh                  # in a terminal: list, then ask
-#   ./scripts/cleanup_worktrees.sh --dry-run        # list only, remove nothing
-#   ./scripts/cleanup_worktrees.sh --apply          # list, then one question to remove all
-#   ./scripts/cleanup_worktrees.sh --apply --yes    # remove all, no questions (automation)
-#   ./scripts/cleanup_worktrees.sh --keep "name"    # protect one more worktree folder name
-#   ./scripts/cleanup_worktrees.sh --no-fetch       # do not fetch before comparing with main
-#   ./scripts/cleanup_worktrees.sh --history        # show the log path and its last lines
+#   maccleaner worktrees                  # in a terminal: list, then ask
+#   maccleaner worktrees --dry-run        # list only, remove nothing
+#   maccleaner worktrees --apply          # list, then one question to remove all
+#   maccleaner worktrees --apply --yes    # remove all, no questions (automation)
+#   maccleaner worktrees --keep "name"    # protect one more worktree folder name
+#   maccleaner worktrees --no-fetch       # do not fetch before comparing with main
+#   maccleaner worktrees --history        # show the log path and its last lines
 #
 # Without a terminal (a pipe, a scheduled job) it only lists, unless --apply --yes.
 #
@@ -24,7 +24,7 @@
 #
 # Never touched: the main checkout, the worktree you run this from, worktrees with a
 # detached head, and --keep names. The branch itself is not deleted here; use
-# cleanup_branches.sh for that. Nothing is forced: git itself refuses a worktree that
+# branches.sh for that. Nothing is forced: git itself refuses a worktree that
 # is not clean.
 #
 # Log: ~/Library/Logs/MacCleaner/worktree-cleanup.log (one line per operation).

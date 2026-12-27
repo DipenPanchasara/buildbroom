@@ -6,14 +6,14 @@
 # Every planned, kept, declined and deleted branch is written to its own log file.
 #
 # Usage:
-#   ./scripts/cleanup_branches.sh                  # in a terminal: list, choose, confirm
-#   ./scripts/cleanup_branches.sh --dry-run        # list only, delete nothing
-#   ./scripts/cleanup_branches.sh --apply          # list, then one question to delete all
-#   ./scripts/cleanup_branches.sh --apply --yes    # delete all, no questions (automation)
-#   ./scripts/cleanup_branches.sh --local          # local branches only
-#   ./scripts/cleanup_branches.sh --remote         # remote branches only
-#   ./scripts/cleanup_branches.sh --keep "release/1.0"   # protect one more branch name
-#   ./scripts/cleanup_branches.sh --history        # show the log path and its last lines
+#   maccleaner branches                  # in a terminal: list, choose, confirm
+#   maccleaner branches --dry-run        # list only, delete nothing
+#   maccleaner branches --apply          # list, then one question to delete all
+#   maccleaner branches --apply --yes    # delete all, no questions (automation)
+#   maccleaner branches --local          # local branches only
+#   maccleaner branches --remote         # remote branches only
+#   maccleaner branches --keep "release/1.0"   # protect one more branch name
+#   maccleaner branches --history        # show the log path and its last lines
 #
 # Without a terminal (a pipe, a scheduled job) it only lists, unless --apply --yes.
 # --choose reads your choice from standard input even when it is not a terminal.

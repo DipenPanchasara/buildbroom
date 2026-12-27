@@ -7,13 +7,13 @@
 # Order: merged worktrees, merged branches, then Xcode leftovers (with --all).
 #
 # Usage:
-#   ./scripts/cleanup_scheduled.sh --now          # run now, as if the scheduled time had come
-#   ./scripts/cleanup_scheduled.sh --dry-run      # list what would go; delete and close nothing
-#   ./scripts/cleanup_scheduled.sh --scheduled    # what the scheduled launchd job runs
-#   ./scripts/cleanup_scheduled.sh --retry        # what the 30 minute launchd job runs (does nothing unless a run is waiting)
-#   ./scripts/cleanup_scheduled.sh --status       # show the state and the last log lines
-#   ./scripts/cleanup_scheduled.sh --repo <path>  # a git repository to clean (repeat the flag for more)
-#   ./scripts/cleanup_scheduled.sh --no-notify    # print only, no notifications
+#   maccleaner run --now          # run now, as if the scheduled time had come
+#   maccleaner run --dry-run      # list what would go; delete and close nothing
+#   maccleaner run --scheduled    # what the scheduled launchd job runs
+#   maccleaner run --retry        # what the 30 minute launchd job runs (does nothing unless a run is waiting)
+#   maccleaner run --status       # show the state and the last log lines
+#   maccleaner run --repo <path>  # a git repository to clean (repeat the flag for more)
+#   maccleaner run --no-notify    # print only, no notifications
 #
 # When is Xcode closed?
 #   - A build or test is running, or you used the Mac in the last 10 minutes while
@@ -24,8 +24,8 @@
 #   - After 24 hours of waiting the Xcode step is skipped for that run.
 #   Worktrees and branches do not need Xcode closed, so they run first.
 #
-# Settings come from cleanup.conf next to this script (written by
-# install.sh; edit it by hand or run the installer with --configure).
+# Settings come from cleanup.conf one folder up (written by
+# setup.sh; edit it by hand or run the installer with --configure).
 # Without that file the defaults below apply. An environment variable of the same
 # MC_ name wins over the file (MC_IDLE_THRESHOLD in seconds, MC_WARN_SECONDS,
 # MC_GIVE_UP_HOURS, MC_RETRY_MINUTES).
@@ -58,7 +58,8 @@ LOCK_DIR="$LOG_DIR/scheduled-cleanup.lock"
 
 POSTPONE_MINUTES=60
 QUIT_WAIT="${MC_QUIT_WAIT:-30}"
-CONFIG_FILE="${MC_CONFIG_FILE:-$SCRIPT_DIR/cleanup.conf}"
+CONFIG_FILE="${MC_CONFIG_FILE:-$SCRIPT_DIR/../cleanup.conf}"
+PAUSE_FILE="$(dirname "$CONFIG_FILE")/paused"
 
 # Each of these can be replaced for the script's own tests.
 NOTIFY_CMD="${MC_NOTIFY_CMD:-}"
@@ -144,6 +145,12 @@ if [ "$ACTION" = "status" ]; then
     exit 0
 fi
 
+# Paused from the menu bar or with "maccleaner pause": the schedule does nothing until resumed.
+# Running by hand (--now, --dry-run) still works.
+if [ -f "$PAUSE_FILE" ] && { [ "$ACTION" = "scheduled" ] || [ "$ACTION" = "retry" ]; }; then
+    log "skipped reason=paused"; exit 0
+fi
+
 # --- Helpers --------------------------------------------------------------------
 
 now() { date +%s; }
@@ -192,7 +199,7 @@ busy_reason() {
 show_warning() {
     local message="Xcode will close in $((WARN_SECONDS / 60)) minutes for the scheduled cleanup. Save your work now."
     if [ -n "$WARNING_CMD" ]; then $WARNING_CMD "$WARN_SECONDS" "$message"; return $?; fi
-    osascript -l JavaScript "$SCRIPTS/cleanup_warning.js" "$WARN_SECONDS" "$message"
+    osascript -l JavaScript "$SCRIPTS/warning.js" "$WARN_SECONDS" "$message"
 }
 
 quit_xcode() {
@@ -241,7 +248,7 @@ git_phase() {
         if has_task worktrees; then
             args=("${mode[@]}")
             while IFS= read -r line; do [ -n "$line" ] && args+=("$line"); done < <(keep_args "$KEEP_WORKTREES")
-            out="$(run_script cleanup_worktrees.sh "${args[@]}")"; echo "$out" | tail -n 4
+            out="$(run_script worktrees.sh "${args[@]}")"; echo "$out" | tail -n 4
             n="$(count_of "$out" worktrees)"; worktrees=$((worktrees + n))
         fi
         if has_task branches; then
@@ -249,7 +256,7 @@ git_phase() {
             [ "$BRANCH_SCOPE" = "local" ] && args+=(--local)
             [ "$BRANCH_SCOPE" = "remote" ] && args+=(--remote)
             while IFS= read -r line; do [ -n "$line" ] && args+=("$line"); done < <(keep_args "$KEEP_BRANCHES")
-            out="$(run_script cleanup_branches.sh "${args[@]}")"; echo "$out" | tail -n 4
+            out="$(run_script branches.sh "${args[@]}")"; echo "$out" | tail -n 4
             n="$(count_of "$out" branches)"; branches=$((branches + n))
         fi
     done
@@ -259,7 +266,7 @@ git_phase() {
     state_set git_done 1
 }
 
-# The step flags for cleanup_xcode.sh, one per line.
+# The step flags for xcode.sh, one per line.
 xcode_flags() {
     local step
     case "$XCODE_STEPS" in
@@ -277,7 +284,7 @@ xcode_phase() {
     has_task xcode || return 0
     while IFS= read -r line; do flags+=("$line"); done < <(xcode_flags)
     if [ "$DRY_RUN" = true ]; then
-        run_script cleanup_xcode.sh "${flags[@]}" --dry-run | tail -n 6; return 0
+        run_script xcode.sh "${flags[@]}" --dry-run | tail -n 6; return 0
     fi
     reason="$(busy_reason)"
     if [ -n "$reason" ]; then
@@ -308,7 +315,7 @@ xcode_phase() {
         fi
         log "xcode closed"
     fi
-    out="$(run_script cleanup_xcode.sh "${flags[@]}" --apply --yes)"; echo "$out" | tail -n 4
+    out="$(run_script xcode.sh "${flags[@]}" --apply --yes)"; echo "$out" | tail -n 4
     state_set xcode "$(count_of "$out" items)"
     return 0
 }

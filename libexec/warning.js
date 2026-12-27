@@ -3,9 +3,9 @@
 // Full-screen warning shown before the scheduled cleanup closes Xcode.
 // It covers every screen, counts down, and waits for a choice.
 //
-// Usage: osascript -l JavaScript scripts/cleanup_warning.js [seconds] [message] [--render file.png]
+// Usage: osascript -l JavaScript libexec/warning.js [seconds] [message] [--render file.png]
 //
-// Exit code (read by cleanup_scheduled.sh):
+// Exit code (read by run.sh):
 //   0   the countdown ended, or "Start now" was pressed: go ahead
 //   10  "Postpone": try again later
 //   11  "Skip this run": do not clean up Xcode until the next run
