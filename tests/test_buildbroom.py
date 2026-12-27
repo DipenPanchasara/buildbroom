@@ -1293,6 +1293,16 @@ class CleanupReactNativeTests(unittest.TestCase):
         self.run_script("--projects", str(self.code))
         self.assertTrue((app / "ios/build").exists())
 
+    def test_the_code_pod_install_generated_stays(self):
+        app = self.project("shop")
+        for sub in ("ios/build/generated", "ios/build/Build"):
+            (app / sub).mkdir(parents=True)
+            (app / sub / "file").write_text("x")
+        self.age(app)
+        self.apply()
+        self.assertTrue((app / "ios/build/generated/file").exists())
+        self.assertFalse((app / "ios/build/Build").exists())
+
     def test_by_default_only_build_output_goes(self):
         app = self.project("shop")
         self.apply()

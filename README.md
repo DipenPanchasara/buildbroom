@@ -74,7 +74,7 @@ It is new: it is covered by tests but has not yet been tried on a real React Nat
 
 | Item | Removed only when | Step on by default |
 |---|---|---|
-| `ios/build`, `android/build`, `android/app/build`, `.expo` | The project is idle for 30 days | Yes |
+| `ios/build` (not its `generated` folder), `android/build`, `android/app/build`, `.expo` | The project is idle for 30 days | Yes |
 | Metro temporary caches | Not used for 30 days | Yes |
 | `node_modules`, `ios/Pods` | The project is idle and a lock file can restore them. Hand edits inside them are lost | No |
 | npm, Yarn and CocoaPods caches | You turn the step on. Every project downloads again | No |
