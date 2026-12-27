@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The menu shows the app's version and the commit it was built from.
 - React Native cleanup, off until chosen: build output and Metro caches, optionally dependencies and package caches.
 - Flutter cleanup, off until chosen: build folders of idle projects and, optionally, the pub cache.
 - Android cleanup, off until chosen: Gradle versions and caches, older Android Studio caches, unused emulators and system images.

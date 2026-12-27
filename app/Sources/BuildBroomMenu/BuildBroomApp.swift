@@ -35,6 +35,7 @@ struct MenuContent: View {
         Button("Check Setup…") { Task { await model.check(); bringToFront("output") } }
         Button("Open Logs") { model.openLogs() }
         Divider()
+        Text(AppVersion.line(Bundle.main.infoDictionary))
         Button("Quit BuildBroom") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
     }
 
