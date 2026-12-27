@@ -62,6 +62,11 @@ summaries() {
             if (kind == "device-support") return n == 1 ? "device symbol folder" : "device symbol folders"
             if (kind == "spm-cache") return n == 1 ? "package download" : "package downloads"
             if (kind == "worktree") return n == 1 ? "worktree" : "worktrees"
+            if (kind == "gradle-wrapper") return n == 1 ? "Gradle version" : "Gradle versions"
+            if (kind == "gradle-cache") return n == 1 ? "Gradle cache" : "Gradle caches"
+            if (kind == "studio-cache") return n == 1 ? "Android Studio cache" : "Android Studio caches"
+            if (kind == "emulator") return n == 1 ? "emulator" : "emulators"
+            if (kind == "system-image") return n == 1 ? "system image" : "system images"
             return n == 1 ? "branch" : "branches"
         }
         NF < 5 { next }

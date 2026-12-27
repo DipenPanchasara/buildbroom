@@ -22,3 +22,17 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(CleanupRun.parse("1\ta\trun\t0\tnow").first?.summary, "Nothing removed")
     }
 }
+
+final class AndroidSettingsTests: XCTestCase {
+    func testAndroidIsOffUntilChosen() {
+        XCTAssertFalse(CleanerSettings().tasks.contains(.android))
+        XCTAssertEqual(CleanerSettings(configText: "TASKS=xcode").androidSteps, [.gradle, .studioCaches])
+    }
+
+    func testAndroidSettingsSurviveSaving() {
+        var settings = CleanerSettings(configText: "TASKS=android\nANDROID_STEPS=all\nGRADLE_HOME_DIR=/Volumes/x/gradle")
+        settings.keepEmulators = "Pixel_9"
+        XCTAssertEqual(CleanerSettings(configText: settings.configText), settings)
+        XCTAssertEqual(settings.androidSteps.count, 4)
+    }
+}
