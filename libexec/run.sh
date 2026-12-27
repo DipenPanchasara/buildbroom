@@ -231,7 +231,7 @@ show_warning() {
 }
 
 quit_xcode() {
-    local i app
+    local app
     if [ -n "$XCODE_QUIT_CMD" ]; then $XCODE_QUIT_CMD
     else
         # Ask every open copy by its path: Xcode-beta.app or Xcode_26.app is not called "Xcode".
