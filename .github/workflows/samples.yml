@@ -1,22 +1,46 @@
 name: Sample apps
-# Tries the Android, Flutter and React Native cleanups on real apps built with the real tools.
+# Tries a platform cleanup on a real app built with the real tools. A label picks the platform:
+# sample:android, sample:flutter or sample:react-native. No label, no run.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths: ['libexec/**', 'tests/samples/**', '.github/workflows/samples.yml']
+    types: [labeled, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: samples-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
-  sample:
+  pick:
     if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    outputs:
+      platforms: ${{ steps.pick.outputs.platforms }}
+    steps:
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          ADDED: ${{ github.event.label.name }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        # Adding a label runs that platform. A new push runs every platform still labelled.
+        # A run started by hand does all three.
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then LABELS='["sample:android","sample:flutter","sample:react-native"]'
+          elif [ "$ACTION" = labeled ]; then LABELS="$(jq -cn --arg name "$ADDED" '[$name]')"
+          fi
+          platforms="$(jq -cn --argjson labels "$LABELS" \
+            '["android","flutter","react-native"] | map(select(("sample:" + .) as $l | $labels | index($l) != null))')"
+          echo "Platforms: $platforms"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+  sample:
+    needs: pick
+    if: needs.pick.outputs.platforms != '[]'
     strategy:
       fail-fast: false
       matrix:
-        platform: [android, flutter, react-native]
+        platform: ${{ fromJSON(needs.pick.outputs.platforms) }}
+    # Per platform, so adding one label does not cancel another platform's run.
+    concurrency:
+      group: samples-${{ github.ref }}-${{ matrix.platform }}
+      cancel-in-progress: true
     runs-on: macos-26
     timeout-minutes: 60
     steps:

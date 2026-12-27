@@ -20,6 +20,8 @@ scripts/check.sh
 
 It checks file style, lints the shell scripts and Swift code, and runs all tests. GitHub runs the same script when a pull request is ready for review, and again on each new push. On a draft the `checks` result stays red until you mark it ready. The tests work on temporary folders and fake tools, and never clean your Mac.
 
+To try a platform cleanup on a real sample app, add `sample:android`, `sample:flutter` or `sample:react-native` to the pull request. It runs on a GitHub Mac runner, takes up to about 20 minutes, and runs again on each push while the label is there. Nothing runs without a label.
+
 The lint tools are required on GitHub and by the pre-push hook. Run by hand, `scripts/check.sh` skips a missing one with a warning:
 
 ```bash
