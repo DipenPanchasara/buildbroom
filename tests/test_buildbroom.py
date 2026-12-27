@@ -1160,6 +1160,92 @@ class CleanupAndroidTests(unittest.TestCase):
         self.assertTrue(history.exists() and newest.exists())
 
 
+class CleanupFlutterTests(unittest.TestCase):
+    """flutter.sh: only build output of idle Flutter projects, never source or tracked files."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.home = self.root / "home"
+        self.code = self.home / "code"
+        self.pub = self.home / ".pub-cache"
+        self.logs = self.root / "logs"
+        self.code.mkdir(parents=True)
+
+    def age(self, path, days=90):
+        stamp = time.time() - days * 86400
+        for item in [*path.glob("**/*"), path]:
+            os.utime(item, (stamp, stamp))
+
+    def project(self, name, flutter=True, days=90):
+        path = self.code / name
+        for sub in ("lib", "build", ".dart_tool"):
+            (path / sub).mkdir(parents=True)
+            (path / sub / "file").write_text("x")
+        (path / "pubspec.yaml").write_text("dependencies:\n  flutter:\n    sdk: flutter\n" if flutter else "name: cli\n")
+        self.age(path, days)
+        return path
+
+    def run_script(self, *args, running=""):
+        env = {"HOME": str(self.home), "PATH": "/usr/bin:/bin", "BB_CLEANUP_LOG_DIR": str(self.logs),
+               "BB_FLUTTER_RUNNING": running}
+        return subprocess.run(["bash", str(HERE / "flutter.sh"), *args], env=env, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL)
+
+    def apply(self, *args, **kwargs):
+        done = self.run_script("--projects", str(self.code), "--apply", "--yes", *args, **kwargs)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout
+
+    def test_listing_removes_nothing(self):
+        old = self.project("shop")
+        self.assertIn("shop/build", self.run_script("--projects", str(self.code), "--dry-run").stdout)
+        self.run_script("--projects", str(self.code))
+        self.assertTrue((old / "build").exists())
+
+    def test_build_output_of_an_idle_project_goes_and_source_stays(self):
+        old = self.project("shop")
+        self.apply()
+        self.assertFalse((old / "build").exists() or (old / ".dart_tool").exists())
+        self.assertTrue((old / "lib/file").exists() and (old / "pubspec.yaml").exists())
+        self.assertIn("flutter-build", (self.logs / "history.tsv").read_text())
+
+    def test_a_project_edited_or_built_lately_is_left_alone(self):
+        edited = self.project("edited")
+        (edited / "lib/file").write_text("new")
+        built = self.project("built")
+        (built / "build/file").write_text("new")
+        other = self.project("dart-only", flutter=False)
+        self.apply()
+        for path in (edited, built, other):
+            self.assertTrue((path / "build").exists(), path)
+
+    def test_a_build_folder_tracked_by_git_stays(self):
+        path = self.project("tracked")
+        env = {"HOME": str(self.home), "PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null"}
+        subprocess.run(["git", "init", "-q"], cwd=path, env=env, check=True)
+        subprocess.run(["git", "add", "-f", "build/file"], cwd=path, env=env, check=True)
+        self.age(path)
+        self.assertIn("tracked by git", self.apply())
+        self.assertTrue((path / "build/file").exists())
+
+    def test_nothing_goes_while_flutter_runs(self):
+        old = self.project("shop")
+        self.apply(running="yes")
+        self.assertTrue((old / "build").exists())
+
+    def test_the_pub_cache_is_opt_in_and_kept_for_global_tools(self):
+        (self.pub / "hosted").mkdir(parents=True)
+        self.apply()
+        self.assertTrue((self.pub / "hosted").exists())
+        (self.pub / "global_packages/tool").mkdir(parents=True)
+        self.assertIn("globally", self.apply("--steps", "pub-cache"))
+        self.assertTrue((self.pub / "hosted").exists())
+        shutil.rmtree(self.pub / "global_packages")
+        self.apply("--steps", "pub-cache")
+        self.assertFalse((self.pub / "hosted").exists())
+
+
 class NotifyTests(unittest.TestCase):
     """notify.sh: the app sends the notification when it can, otherwise a script notification does."""
 

@@ -62,6 +62,8 @@ summaries() {
             if (kind == "device-support") return n == 1 ? "device symbol folder" : "device symbol folders"
             if (kind == "spm-cache") return n == 1 ? "package download" : "package downloads"
             if (kind == "worktree") return n == 1 ? "worktree" : "worktrees"
+            if (kind == "flutter-build") return n == 1 ? "Flutter build folder" : "Flutter build folders"
+            if (kind == "pub-cache") return n == 1 ? "pub cache folder" : "pub cache folders"
             if (kind == "gradle-wrapper") return n == 1 ? "Gradle version" : "Gradle versions"
             if (kind == "gradle-cache") return n == 1 ? "Gradle cache" : "Gradle caches"
             if (kind == "studio-cache") return n == 1 ? "Android Studio cache" : "Android Studio caches"

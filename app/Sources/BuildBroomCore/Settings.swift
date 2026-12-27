@@ -8,7 +8,7 @@ public struct CleanerSettings: Equatable {
         public var id: String { rawValue }
     }
     public enum Task: String, CaseIterable, Identifiable {
-        case worktrees, branches, xcode, android
+        case worktrees, branches, xcode, android, flutter
         public var id: String { rawValue }
     }
     public enum BranchScope: String, CaseIterable, Identifiable {
@@ -36,6 +36,12 @@ public struct CleanerSettings: Equatable {
         case systemImages = "system-images"
         public var id: String { rawValue }
     }
+    /// The steps of the Flutter cleanup, named as `buildbroom flutter` names them.
+    public enum FlutterStep: String, CaseIterable, Identifiable {
+        case build
+        case pubCache = "pub-cache"
+        public var id: String { rawValue }
+    }
     public enum XcodeMode: String, CaseIterable, Identifiable {
         case all, standard, custom
         public var id: String { rawValue }
@@ -48,7 +54,7 @@ public struct CleanerSettings: Equatable {
     public var dayOfMonth: Int = 1
     public var hour: Int = 10
     public var minute: Int = 0
-    /// Android is only cleaned when chosen.
+    /// Android and Flutter are only cleaned when chosen.
     public var tasks: Set<Task> = [.worktrees, .branches, .xcode]
     public var branchScope: BranchScope = .both
     public var xcodeMode: XcodeMode = .all
@@ -67,6 +73,10 @@ public struct CleanerSettings: Equatable {
     public var androidSteps: Set<AndroidStep> = [.gradle, .studioCaches]
     public var androidDays: Int = 30
     public var keepEmulators: String = ""
+    public var flutterSteps: Set<FlutterStep> = [.build]
+    public var flutterDays: Int = 30
+    /// Folders searched for Flutter projects. Empty: the git repositories.
+    public var projectFolders: [String] = []
     /// Folders that are not in their usual place; kept as `buildbroom setup` wrote them.
     public var gradleHome: String = ""
     public var androidSDK: String = ""
@@ -120,6 +130,11 @@ public struct CleanerSettings: Equatable {
         gradleHome = values["GRADLE_HOME_DIR"] ?? ""
         androidSDK = values["ANDROID_SDK_DIR"] ?? ""
         avdFolder = values["AVD_DIR"] ?? ""
+        if let v = values["FLUTTER_STEPS"] {
+            flutterSteps = v == "all" ? Set(FlutterStep.allCases) : Set(v.split(separator: ",").compactMap { FlutterStep(rawValue: String($0)) })
+        }
+        if let v = values["FLUTTER_DAYS"].flatMap(Int.init) { flutterDays = v }
+        projectFolders = (values["PROJECT_DIRS"] ?? "").split(separator: ",").map(String.init)
         repositories = (values["REPO"] ?? "").split(separator: ",").map(String.init)
     }
 
@@ -161,7 +176,10 @@ public struct CleanerSettings: Equatable {
             ("KEEP_EMULATORS", keepEmulators),
             ("GRADLE_HOME_DIR", gradleHome),
             ("ANDROID_SDK_DIR", androidSDK),
-            ("AVD_DIR", avdFolder)
+            ("AVD_DIR", avdFolder),
+            ("FLUTTER_STEPS", FlutterStep.allCases.filter { flutterSteps.contains($0) }.map(\.rawValue).joined(separator: ",")),
+            ("FLUTTER_DAYS", String(flutterDays)),
+            ("PROJECT_DIRS", projectFolders.joined(separator: ","))
         ]
         return lines.map { "\($0.0)=\($0.1.replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n") + "\n"
     }
@@ -173,6 +191,12 @@ public struct CleanerSettings: Equatable {
         if frequency == .weekly && weekdays.isEmpty { out.append("Choose at least one weekday.") }
         if tasks.contains(.xcode), xcodeMode == .custom, xcodeSteps.isEmpty { out.append("Choose at least one Xcode step.") }
         if tasks.contains(.android), androidSteps.isEmpty { out.append("Choose at least one Android step.") }
+        if tasks.contains(.flutter) {
+            if flutterSteps.isEmpty { out.append("Choose at least one Flutter step.") }
+            if flutterSteps.contains(.build) && projectFolders.isEmpty && repositories.isEmpty {
+                out.append("Add a folder that holds your Flutter projects.")
+            }
+        }
         if (tasks.contains(.worktrees) || tasks.contains(.branches)) && repositories.isEmpty {
             out.append("Add a git repository for the worktree and branch cleanup.")
         }

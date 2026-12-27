@@ -15,6 +15,7 @@ struct SettingsView: View {
                 if model.settings.tasks.contains(.worktrees) || model.settings.tasks.contains(.branches) { repositoriesSection }
                 if model.settings.tasks.contains(.xcode) { xcodeSection }
                 if model.settings.tasks.contains(.android) { androidSection }
+                if model.settings.tasks.contains(.flutter) { flutterSection }
                 noticesSection
                 timingSection
             }
@@ -58,6 +59,7 @@ struct SettingsView: View {
             Toggle("Merged branches (listed; you choose which to delete)", isOn: taskBinding(.branches))
             Toggle("Xcode leftovers (DerivedData, device symbols, caches)", isOn: taskBinding(.xcode))
             Toggle("Android leftovers (Gradle versions and caches)", isOn: taskBinding(.android))
+            Toggle("Flutter build folders of idle projects", isOn: taskBinding(.flutter))
         }
     }
 
@@ -132,6 +134,41 @@ struct SettingsView: View {
     private func androidBinding(_ step: CleanerSettings.AndroidStep) -> Binding<Bool> {
         Binding(get: { model.settings.androidSteps.contains(step) },
                 set: { if $0 { model.settings.androidSteps.insert(step) } else { model.settings.androidSteps.remove(step) } })
+    }
+
+    private var flutterSection: some View {
+        Section("Flutter") {
+            Toggle("Build folders of projects not worked on", isOn: flutterBinding(.build))
+            Toggle("Downloaded packages (pub cache)", isOn: flutterBinding(.pubCache))
+            Stepper("Idle for more than \(model.settings.flutterDays) days", value: $model.settings.flutterDays, in: 0...365)
+            ForEach(model.settings.projectFolders, id: \.self) { path in
+                HStack {
+                    Image(systemName: "folder")
+                    Text(path).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button { model.settings.projectFolders.removeAll { $0 == path } } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Remove \(path)")
+                }
+            }
+            Button("Add Project Folder…", action: addProjectFolder)
+        }
+    }
+
+    private func addProjectFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls where !model.settings.projectFolders.contains(url.path) {
+            model.settings.projectFolders.append(url.path)
+        }
+    }
+
+    private func flutterBinding(_ step: CleanerSettings.FlutterStep) -> Binding<Bool> {
+        Binding(get: { model.settings.flutterSteps.contains(step) },
+                set: { if $0 { model.settings.flutterSteps.insert(step) } else { model.settings.flutterSteps.remove(step) } })
     }
 
     private var noticesSection: some View {

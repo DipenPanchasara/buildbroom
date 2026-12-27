@@ -36,3 +36,13 @@ final class AndroidSettingsTests: XCTestCase {
         XCTAssertEqual(settings.androidSteps.count, 4)
     }
 }
+
+final class FlutterSettingsTests: XCTestCase {
+    func testFlutterIsOffUntilChosenAndSurvivesSaving() {
+        XCTAssertFalse(CleanerSettings().tasks.contains(.flutter))
+        let settings = CleanerSettings(configText: "TASKS=flutter\nFLUTTER_STEPS=all\nPROJECT_DIRS=/a,/b")
+        XCTAssertEqual(settings.projectFolders, ["/a", "/b"])
+        XCTAssertEqual(CleanerSettings(configText: settings.configText), settings)
+        XCTAssertTrue(settings.problems.isEmpty)
+    }
+}
