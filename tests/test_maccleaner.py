@@ -982,6 +982,24 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(list((self.root / "agents").glob("*.plist")), [])
 
 
+class RootInstallerTests(unittest.TestCase):
+    """install.sh: the one-step installer."""
+
+    def test_no_app_installs_the_command_and_schedule_only(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        env = {"HOME": str(root), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "MC_SKIP_LIVE_CHECKS": "1", "MC_SKIP_LAUNCHCTL": "1",
+               "MC_SUPPORT_DIR": str(root / "support"), "MC_LAUNCH_AGENTS_DIR": str(root / "agents"),
+               "MC_CLEANUP_LOG_DIR": str(root / "logs"), "MC_BIN_DIR": str(root / "linkbin"),
+               "MC_APP_PATH": str(root / "Applications/MacCleaner.app")}
+        result = subprocess.run(["bash", str(HERE.parent / "install.sh"), "--no-app", "--yes"], capture_output=True, text=True,
+                                env=env, stdin=subprocess.DEVNULL, cwd=root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((root / "linkbin/maccleaner").is_symlink())
+        self.assertFalse((root / "Applications/MacCleaner.app").exists())
+        self.assertFalse((root / "agents/com.maccleaner.menubar.plist").exists())
+
+
 class MaccleanerCommandTests(unittest.TestCase):
     """bin/maccleaner: one command that hands over to the right script."""
 
