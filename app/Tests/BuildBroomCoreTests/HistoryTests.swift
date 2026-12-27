@@ -56,3 +56,12 @@ final class ReactNativeSettingsTests: XCTestCase {
         XCTAssertEqual(CleanerSettings(configText: settings.configText), settings)
     }
 }
+
+final class AppVersionTests: XCTestCase {
+    func testTheLineNamesTheVersionAndBuild() {
+        XCTAssertEqual(AppVersion.line(["CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1a2b3c4"]),
+                       "Version 0.1.0 (build 1a2b3c4)")
+        XCTAssertEqual(AppVersion.line(["CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "unknown"]), "Version 0.1.0")
+        XCTAssertEqual(AppVersion.line(nil), "Development build")
+    }
+}

@@ -27,7 +27,11 @@ done
 [ "$(uname)" = "Darwin" ] || { echo "❌ BuildBroom runs on macOS only."; exit 1; }
 
 build_app() {
-    local bin="$ROOT/app/.build/release/BuildBroom"
+    local bin="$ROOT/app/.build/release/BuildBroom" version build
+    version="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$ROOT/bin/buildbroom")"
+    # The commit the app was built from; "+" marks uncommitted changes. Empty outside a git copy.
+    build="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)"
+    [ -n "$build" ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ] && build="$build+"
     echo "🔨 Building the menu bar app (the first build takes a minute)…"
     ( cd "$ROOT/app" && swift build -c release 2>&1 | tail -3 ) || return 1
     [ -x "$bin" ] || return 1
@@ -35,7 +39,7 @@ build_app() {
     mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Resources"
     cp "$ROOT/app/Resources/AppIcon.icns" "$APP_PATH/Contents/Resources/AppIcon.icns"
     cp "$bin" "$APP_PATH/Contents/MacOS/BuildBroom"
-    cat > "$APP_PATH/Contents/Info.plist" <<'EOF'
+    cat > "$APP_PATH/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -45,7 +49,8 @@ build_app() {
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleExecutable</key><string>BuildBroom</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleShortVersionString</key><string>${version:-0.0.0}</string>
+    <key>CFBundleVersion</key><string>${build:-unknown}</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>BuildBroomNotifications</key><true/>
