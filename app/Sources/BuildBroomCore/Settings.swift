@@ -9,6 +9,7 @@ public struct CleanerSettings: Equatable {
     }
     public enum Task: String, CaseIterable, Identifiable {
         case worktrees, branches, xcode, android, flutter
+        case reactNative = "react-native"
         public var id: String { rawValue }
     }
     public enum BranchScope: String, CaseIterable, Identifiable {
@@ -42,6 +43,13 @@ public struct CleanerSettings: Equatable {
         case pubCache = "pub-cache"
         public var id: String { rawValue }
     }
+    /// The steps of the React Native cleanup, named as `buildbroom react-native` names them.
+    public enum ReactNativeStep: String, CaseIterable, Identifiable {
+        case build, dependencies
+        case metroCache = "metro-cache"
+        case packageCaches = "package-caches"
+        public var id: String { rawValue }
+    }
     public enum XcodeMode: String, CaseIterable, Identifiable {
         case all, standard, custom
         public var id: String { rawValue }
@@ -54,7 +62,7 @@ public struct CleanerSettings: Equatable {
     public var dayOfMonth: Int = 1
     public var hour: Int = 10
     public var minute: Int = 0
-    /// Android and Flutter are only cleaned when chosen.
+    /// Android, Flutter and React Native are only cleaned when chosen.
     public var tasks: Set<Task> = [.worktrees, .branches, .xcode]
     public var branchScope: BranchScope = .both
     public var xcodeMode: XcodeMode = .all
@@ -75,7 +83,9 @@ public struct CleanerSettings: Equatable {
     public var keepEmulators: String = ""
     public var flutterSteps: Set<FlutterStep> = [.build]
     public var flutterDays: Int = 30
-    /// Folders searched for Flutter projects. Empty: the git repositories.
+    public var reactNativeSteps: Set<ReactNativeStep> = [.build, .metroCache]
+    public var reactNativeDays: Int = 30
+    /// Folders searched for Flutter and React Native projects. Empty: the git repositories.
     public var projectFolders: [String] = []
     /// Folders that are not in their usual place; kept as `buildbroom setup` wrote them.
     public var gradleHome: String = ""
@@ -122,6 +132,12 @@ public struct CleanerSettings: Equatable {
         keepWorktrees = values["KEEP_WORKTREES"] ?? ""
         keepSimulators = values["KEEP_SIMULATORS"] ?? ""
         if let v = values["NOTIFY"] { notify = v != "no" }
+        readPlatforms(values)
+        repositories = (values["REPO"] ?? "").split(separator: ",").map(String.init)
+    }
+
+    /// The settings of the Android, Flutter and React Native cleanups.
+    private mutating func readPlatforms(_ values: [String: String]) {
         if let v = values["ANDROID_STEPS"] {
             androidSteps = v == "all" ? Set(AndroidStep.allCases) : Set(v.split(separator: ",").compactMap { AndroidStep(rawValue: String($0)) })
         }
@@ -135,7 +151,11 @@ public struct CleanerSettings: Equatable {
         }
         if let v = values["FLUTTER_DAYS"].flatMap(Int.init) { flutterDays = v }
         projectFolders = (values["PROJECT_DIRS"] ?? "").split(separator: ",").map(String.init)
-        repositories = (values["REPO"] ?? "").split(separator: ",").map(String.init)
+        if let v = values["RN_STEPS"] {
+            reactNativeSteps = v == "all" ? Set(ReactNativeStep.allCases)
+                : Set(v.split(separator: ",").compactMap { ReactNativeStep(rawValue: String($0)) })
+        }
+        if let v = values["RN_DAYS"].flatMap(Int.init) { reactNativeDays = v }
     }
 
     /// The text to write to `cleanup.conf`, in the same key order as the terminal installer.
@@ -179,7 +199,9 @@ public struct CleanerSettings: Equatable {
             ("AVD_DIR", avdFolder),
             ("FLUTTER_STEPS", FlutterStep.allCases.filter { flutterSteps.contains($0) }.map(\.rawValue).joined(separator: ",")),
             ("FLUTTER_DAYS", String(flutterDays)),
-            ("PROJECT_DIRS", projectFolders.joined(separator: ","))
+            ("PROJECT_DIRS", projectFolders.joined(separator: ",")),
+            ("RN_STEPS", ReactNativeStep.allCases.filter { reactNativeSteps.contains($0) }.map(\.rawValue).joined(separator: ",")),
+            ("RN_DAYS", String(reactNativeDays))
         ]
         return lines.map { "\($0.0)=\($0.1.replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n") + "\n"
     }
@@ -195,6 +217,12 @@ public struct CleanerSettings: Equatable {
             if flutterSteps.isEmpty { out.append("Choose at least one Flutter step.") }
             if flutterSteps.contains(.build) && projectFolders.isEmpty && repositories.isEmpty {
                 out.append("Add a folder that holds your Flutter projects.")
+            }
+        }
+        if tasks.contains(.reactNative) {
+            if reactNativeSteps.isEmpty { out.append("Choose at least one React Native step.") }
+            if !reactNativeSteps.isDisjoint(with: [.build, .dependencies]) && projectFolders.isEmpty && repositories.isEmpty {
+                out.append("Add a folder that holds your React Native projects.")
             }
         }
         if (tasks.contains(.worktrees) || tasks.contains(.branches)) && repositories.isEmpty {

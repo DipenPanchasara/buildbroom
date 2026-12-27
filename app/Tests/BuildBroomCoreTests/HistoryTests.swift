@@ -46,3 +46,13 @@ final class FlutterSettingsTests: XCTestCase {
         XCTAssertTrue(settings.problems.isEmpty)
     }
 }
+
+final class ReactNativeSettingsTests: XCTestCase {
+    func testReactNativeIsOffUntilChosenAndSurvivesSaving() {
+        XCTAssertFalse(CleanerSettings().tasks.contains(.reactNative))
+        let settings = CleanerSettings(configText: "TASKS=react-native\nRN_STEPS=all\nPROJECT_DIRS=/a")
+        XCTAssertEqual(settings.tasks, [.reactNative])
+        XCTAssertEqual(settings.reactNativeSteps.count, 4)
+        XCTAssertEqual(CleanerSettings(configText: settings.configText), settings)
+    }
+}

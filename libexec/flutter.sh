@@ -68,14 +68,6 @@ flutter_running() {
     pgrep -f 'flutter_tools' >/dev/null 2>&1
 }
 
-# A file changed within the age limit, not counting what tools generate.
-worked_on_recently() {
-    local recent
-    recent="$(find "$1" \( -name build -o -name .dart_tool -o -name .git -o -name Pods -o -name .gradle -o -name .symlinks -o -name node_modules \) -prune \
-        -o -type f ! -name .DS_Store -mtime "-$((DAYS + 1))" -print 2>/dev/null | head -n 1)"
-    [ -n "$recent" ]
-}
-
 plan_project() {
     local project="$1" sub idle
     grep -E '^[[:space:]]+sdk:[[:space:]]*flutter' "$project/pubspec.yaml" >/dev/null 2>&1 || return 0
@@ -87,7 +79,7 @@ plan_project() {
     done
     for sub in build .dart_tool; do
         [ -d "$project/$sub" ] || continue
-        if [ -n "$(git -C "$project" ls-files -- "$sub" 2>/dev/null | head -n 1)" ]; then
+        if tracked_by_git "$project" "$sub"; then
             echo "⏭️  Kept, it holds files tracked by git: $project/$sub"
             log "action=KEEP reason=tracked-by-git target=\"$project/$sub\""; continue
         fi
@@ -97,19 +89,11 @@ plan_project() {
 }
 
 plan_build() {
-    local folders=() folder pubspec
-    IFS=',' read -r -a folders <<< "$PROJECTS"
+    local pubspec
     if [ -z "$PROJECTS" ]; then echo "ℹ️  No project folder given: build output is not searched for (--projects <folder>)."; return 0; fi
     while IFS= read -r pubspec; do
         [ -n "$pubspec" ] && plan_project "${pubspec%/pubspec.yaml}"
-    done < <(for folder in ${folders[@]+"${folders[@]}"}; do
-                 # shellcheck disable=SC2088  # a literal ~ typed into the settings is matched here
-                 case "$folder" in ("~/"*) folder="$HOME/${folder#\~/}" ;; esac
-                 folder="${folder%/}"
-                 [ -d "$folder" ] || { echo "⚠️  Folder not found: $folder" >&2; continue; }
-                 find "$folder" -maxdepth 5 \( -name build -o -name node_modules -o -name Pods -o -name Library -o -name '.?*' \) -prune \
-                     -o -name pubspec.yaml -print 2>/dev/null
-             done | sort -u)
+    done < <(find_project_files "$PROJECTS" pubspec.yaml)
 }
 
 plan_pub_cache() {

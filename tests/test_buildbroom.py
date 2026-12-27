@@ -1246,6 +1246,94 @@ class CleanupFlutterTests(unittest.TestCase):
         self.assertFalse((self.pub / "hosted").exists())
 
 
+class CleanupReactNativeTests(unittest.TestCase):
+    """react-native.sh: only generated folders of idle projects, and only what can be restored."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.home = self.root / "home"
+        self.code = self.home / "code"
+        self.tmp = self.root / "tmp"
+        self.logs = self.root / "logs"
+        self.code.mkdir(parents=True)
+        self.tmp.mkdir()
+
+    def age(self, path, days=90):
+        stamp = time.time() - days * 86400
+        for item in [*path.glob("**/*"), path]:
+            os.utime(item, (stamp, stamp))
+
+    def project(self, name, lock=True, days=90):
+        path = self.code / name
+        for sub in ("src", "node_modules", "ios/build", "ios/Pods", "android/app/build"):
+            (path / sub).mkdir(parents=True)
+            (path / sub / "file").write_text("x")
+        (path / "package.json").write_text('{"dependencies": {"react-native": "0.80.0"}}')
+        (path / "ios/Podfile.lock").write_text("x")
+        if lock:
+            (path / "yarn.lock").write_text("x")
+        self.age(path, days)
+        return path
+
+    def run_script(self, *args, running=""):
+        env = {"HOME": str(self.home), "PATH": "/usr/bin:/bin", "BB_CLEANUP_LOG_DIR": str(self.logs),
+               "BB_RN_RUNNING": running, "TMPDIR": str(self.tmp) + "/"}
+        return subprocess.run(["bash", str(HERE / "react-native.sh"), *args], env=env, capture_output=True,
+                              text=True, stdin=subprocess.DEVNULL)
+
+    def apply(self, *args, **kwargs):
+        done = self.run_script("--projects", str(self.code), "--apply", "--yes", *args, **kwargs)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout
+
+    def test_listing_removes_nothing(self):
+        app = self.project("shop")
+        self.assertIn("shop/ios/build", self.run_script("--projects", str(self.code), "--dry-run").stdout)
+        self.run_script("--projects", str(self.code))
+        self.assertTrue((app / "ios/build").exists())
+
+    def test_by_default_only_build_output_goes(self):
+        app = self.project("shop")
+        self.apply()
+        self.assertFalse((app / "ios/build").exists() or (app / "android/app/build").exists())
+        for sub in ("src", "node_modules", "ios/Pods"):
+            self.assertTrue((app / sub).exists(), sub)
+
+    def test_dependencies_go_only_with_a_lock_file(self):
+        locked = self.project("locked")
+        loose = self.project("loose", lock=False)
+        self.assertIn("no lock file", self.apply("--steps", "dependencies"))
+        self.assertFalse((locked / "node_modules").exists() or (locked / "ios/Pods").exists())
+        self.assertTrue((loose / "node_modules").exists())
+
+    def test_a_project_worked_on_lately_is_left_alone(self):
+        app = self.project("shop")
+        (app / "src/file").write_text("new")
+        self.apply("--steps", "build,dependencies")
+        self.assertTrue((app / "ios/build").exists() and (app / "node_modules").exists())
+
+    def test_old_metro_caches_go_and_package_caches_need_their_step(self):
+        old = self.tmp / "metro-cache"
+        old.mkdir()
+        (old / "x").write_text("x")
+        self.age(old)
+        fresh = self.tmp / "haste-map-1"
+        fresh.mkdir()
+        npm = self.home / ".npm/_cacache"
+        npm.mkdir(parents=True)
+        self.apply()
+        self.assertFalse(old.exists())
+        self.assertTrue(fresh.exists() and npm.exists())
+        self.apply("--steps", "package-caches")
+        self.assertFalse(npm.exists())
+
+    def test_nothing_goes_while_metro_runs(self):
+        app = self.project("shop")
+        self.apply("--steps", "all", running="yes")
+        self.assertTrue((app / "ios/build").exists())
+
+
 class NotifyTests(unittest.TestCase):
     """notify.sh: the app sends the notification when it can, otherwise a script notification does."""
 

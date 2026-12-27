@@ -54,7 +54,7 @@ SUPPORT_DIR="${BB_SUPPORT_DIR:-$HOME/Library/Application Support/BuildBroom}"
 AGENTS_DIR="${BB_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
 LOG_DIR="${BB_CLEANUP_LOG_DIR:-$HOME/Library/Logs/BuildBroom}"
 CONFIG_FILE="$SUPPORT_DIR/cleanup.conf"
-FILES=(setup.sh run.sh worktrees.sh branches.sh xcode.sh android.sh flutter.sh common.sh history.sh notify.sh warning.js)      # copied from this folder to $SUPPORT_DIR/libexec
+FILES=(setup.sh run.sh worktrees.sh branches.sh xcode.sh android.sh flutter.sh react-native.sh common.sh history.sh notify.sh warning.js)      # copied from this folder to $SUPPORT_DIR/libexec
 APP_PATH="${BB_APP_PATH:-$HOME/Applications/BuildBroom.app}"
 MENU_LABEL="com.buildbroom.menubar"
 MENU_PLIST="$AGENTS_DIR/$MENU_LABEL.plist"
@@ -78,6 +78,7 @@ IDLE_MINUTES=10; RETRY_MINUTES=30; GIVE_UP_HOURS=24; KEEP_BRANCHES=""; KEEP_WORK
 NOTIFY=yes; REPO=""; KEEP_SIMULATORS=""
 ANDROID_STEPS=gradle,studio-caches; ANDROID_DAYS=30; KEEP_EMULATORS=""
 FLUTTER_STEPS=build; FLUTTER_DAYS=30; PROJECT_DIRS=""
+RN_STEPS=build,metro-cache; RN_DAYS=30
 # Folders that are not in their usual place. A scheduled job does not see your shell's variables.
 GRADLE_HOME_DIR="${GRADLE_USER_HOME:-}"; ANDROID_SDK_DIR="${ANDROID_HOME:-}"
 # shellcheck disable=SC2034  # only read through its name
@@ -120,6 +121,8 @@ while [[ $# -gt 0 ]]; do
         --flutter-steps) FLUTTER_STEPS="${2:-}"; setting FLUTTER_STEPS; shift 2 ;;
         --flutter-days) FLUTTER_DAYS="${2:-}"; setting FLUTTER_DAYS; shift 2 ;;
         --projects) PROJECT_DIRS="${2:-}"; setting PROJECT_DIRS; shift 2 ;;
+        --rn-steps) RN_STEPS="${2:-}"; setting RN_STEPS; shift 2 ;;
+        --rn-days) RN_DAYS="${2:-}"; setting RN_DAYS; shift 2 ;;
         --help|-h) usage; exit 0 ;;
         *) echo "Unknown option: $1"; exit 1 ;;
     esac
@@ -176,7 +179,7 @@ load_saved_settings() {
     for key in FREQUENCY SCHEDULE_DAYS TIME_OF_DAY TASKS BRANCH_SCOPE XCODE_STEPS XCODE_DAYS CLOSE_XCODE WARNING \
                WARN_SECONDS IDLE_MINUTES RETRY_MINUTES GIVE_UP_HOURS KEEP_BRANCHES KEEP_WORKTREES KEEP_SIMULATORS NOTIFY REPO \
                ANDROID_STEPS ANDROID_DAYS KEEP_EMULATORS GRADLE_HOME_DIR ANDROID_SDK_DIR AVD_DIR \
-               FLUTTER_STEPS FLUTTER_DAYS PROJECT_DIRS; do
+               FLUTTER_STEPS FLUTTER_DAYS PROJECT_DIRS RN_STEPS RN_DAYS; do
         given "$key" && continue
         value="$(saved "$key")"
         [ -n "$value" ] && printf -v "$key" '%s' "$value"
@@ -293,6 +296,7 @@ available_tasks() {
     if [ "$HAS_XCODE" = true ]; then out="$out,xcode"; fi
     if find_android; then out="$out,android"; fi
     if find_flutter; then out="$out,flutter"; fi
+    if has node || has pod; then out="$out,react-native"; fi
     echo "${out#,}"
 }
 # Any trace of Android development: the SDK, Gradle or Android Studio.
@@ -454,14 +458,14 @@ choose_settings() {
     # Tasks: only what this Mac can do, and only from what was asked for.
     if given TASKS || [ -n "$TASKS" ]; then wanted="$TASKS"; else
         # The newer platforms are offered in questions, but never switched on by themselves.
-        wanted="$(drop_from_list flutter "$(drop_from_list android "$avail")")"
+        wanted="$(drop_from_list react-native "$(drop_from_list flutter "$(drop_from_list android "$avail")")")"
         if [ "$INTERACTIVE" = true ]; then
-            for task in android flutter; do in_list "$task" "$avail" && wanted="$wanted,$task"; done
+            for task in android flutter react-native; do in_list "$task" "$avail" && wanted="$wanted,$task"; done
         fi
     fi
     local wanted_saved="$TASKS"
     TASKS=""
-    for task in worktrees branches xcode android flutter; do
+    for task in worktrees branches xcode android flutter react-native; do
         if ! in_list "$task" "$avail"; then
             in_list "$task" "$wanted" && warn "Leaving out '$task': not available on this Mac (see above)."
             continue
@@ -475,6 +479,7 @@ choose_settings() {
                 xcode) ask_yes "Clean old Xcode files (DerivedData, device symbols, caches)?" y && TASKS="$TASKS,$task" ;;
                 android) ask_yes "Clean Android leftovers (old Gradle versions and caches)?" "$(case ",$wanted_saved," in *,android,*) echo y ;; *) echo n ;; esac)" && TASKS="$TASKS,$task" ;;
                 flutter) ask_yes "Clean build folders of Flutter projects you have not worked on lately?" "$(case ",$wanted_saved," in *,flutter,*) echo y ;; *) echo n ;; esac)" && TASKS="$TASKS,$task" ;;
+                react-native) ask_yes "Clean build output of React Native projects you have not worked on lately?" "$(case ",$wanted_saved," in *,react-native,*) echo y ;; *) echo n ;; esac)" && TASKS="$TASKS,$task" ;;
             esac
         fi
     done
@@ -515,10 +520,15 @@ choose_settings() {
             ask_text "Which steps? all, or a list from gradle,studio-caches,emulators,system-images" "$ANDROID_STEPS"; ANDROID_STEPS="$REPLY"; }
         case "$ANDROID_STEPS" in *[!a-z,-]*) bad "--android-steps has an unknown character"; exit 1 ;; esac
     fi
+    if in_list react-native "$TASKS"; then
+        given RN_STEPS || { ask_text "React Native steps? all, or a list from build,dependencies,metro-cache,package-caches" "$RN_STEPS"; RN_STEPS="$REPLY"; }
+        case "$RN_STEPS" in *[!a-z,-]*) bad "--rn-steps has an unknown character"; exit 1 ;; esac
+        in_list flutter "$TASKS" || given PROJECT_DIRS || { ask_text "Folders that hold your React Native projects, comma separated" "${PROJECT_DIRS:-${REPO:-$HOME/Projects}}"; PROJECT_DIRS="$REPLY"; }
+    fi
     if in_list flutter "$TASKS"; then
         given FLUTTER_STEPS || { ask_text "Flutter steps? build, pub-cache or all" "$FLUTTER_STEPS"; FLUTTER_STEPS="$REPLY"; }
         case "$FLUTTER_STEPS" in *[!a-z,-]*) bad "--flutter-steps has an unknown character"; exit 1 ;; esac
-        given PROJECT_DIRS || { ask_text "Folders that hold your Flutter projects, comma separated" "${PROJECT_DIRS:-${REPO:-$HOME/Projects}}"; PROJECT_DIRS="$REPLY"; }
+        given PROJECT_DIRS || { ask_text "Folders that hold your Flutter or React Native projects, comma separated" "${PROJECT_DIRS:-${REPO:-$HOME/Projects}}"; PROJECT_DIRS="$REPLY"; }
     fi
     given NOTIFY || { ask_yes "Show a notification when it starts and finishes?" y && NOTIFY=yes || NOTIFY=no; }
 
@@ -538,6 +548,7 @@ choose_settings() {
     valid_number "$RETRY_MINUTES" 1 || { bad "--retry-minutes needs a number of 1 or more"; exit 1; }
     valid_number "$GIVE_UP_HOURS" 1 || { bad "--give-up-hours needs a number of 1 or more"; exit 1; }
     valid_number "$FLUTTER_DAYS" 0 || { bad "--flutter-days needs a number"; exit 1; }
+    valid_number "$RN_DAYS" 0 || { bad "--rn-days needs a number"; exit 1; }
     valid_number "$ANDROID_DAYS" 0 || { bad "--android-days needs a number"; exit 1; }
     valid_number "$XCODE_DAYS" 0 || { bad "--xcode-days needs a number"; exit 1; }
     case "$WARNING" in fullscreen|notification|none) ;; *) bad "--warning must be fullscreen, notification or none"; exit 1 ;; esac
@@ -558,7 +569,7 @@ write_config() {
     for key in FREQUENCY SCHEDULE_DAYS TIME_OF_DAY TASKS BRANCH_SCOPE XCODE_STEPS XCODE_DAYS CLOSE_XCODE WARNING \
                WARN_SECONDS IDLE_MINUTES RETRY_MINUTES GIVE_UP_HOURS KEEP_BRANCHES KEEP_WORKTREES KEEP_SIMULATORS NOTIFY REPO \
                ANDROID_STEPS ANDROID_DAYS KEEP_EMULATORS GRADLE_HOME_DIR ANDROID_SDK_DIR AVD_DIR \
-               FLUTTER_STEPS FLUTTER_DAYS PROJECT_DIRS; do
+               FLUTTER_STEPS FLUTTER_DAYS PROJECT_DIRS RN_STEPS RN_DAYS; do
         value="${!key}"; value="${value//$'\n'/ }"
         printf '%s=%s\n' "$key" "$value"
     done
@@ -730,6 +741,7 @@ if in_list xcode "$TASKS"; then
 fi
 in_list android "$TASKS" && say "  Android:   steps=$ANDROID_STEPS, older than $ANDROID_DAYS days"
 in_list flutter "$TASKS" && say "  Flutter:   steps=$FLUTTER_STEPS, idle $FLUTTER_DAYS days, in ${PROJECT_DIRS:-${REPO:-no folder}}"
+in_list react-native "$TASKS" && say "  React Native: steps=$RN_STEPS, idle $RN_DAYS days, in ${PROJECT_DIRS:-${REPO:-no folder}}"
 say "  Notices:   $NOTIFY"
 say "  Waits:     while a build runs or you used the Mac in the last $IDLE_MINUTES minutes (Xcode open); retries every $RETRY_MINUTES minutes for $GIVE_UP_HOURS hours"
 say "  Repositories: ${REPO:-none}"
