@@ -12,6 +12,7 @@
 #
 # Steps (--steps, comma separated; default build,metro-cache):
 #   build           ios/build, android/build, android/app/build and .expo of idle projects
+#                   (ios/build/generated stays: "pod install" writes it)
 #   dependencies    node_modules and ios/Pods of idle projects, only with a lock file
 #   metro-cache     Metro's temporary caches older than --days
 #   package-caches  npm, Yarn and CocoaPods download caches (all projects use them)
@@ -95,12 +96,22 @@ offer() {
     add "$kind" "$project/$sub" "unused-${idle}d" "$(basename "$project")/$sub"
 }
 
+# "pod install" writes ios/build/generated, and Xcode cannot build without it, so it stays.
+offer_ios_build() {
+    local project="$1" dir
+    if [ ! -d "$project/ios/build/generated" ]; then offer rn-build "$project" ios/build; return; fi
+    for dir in "$project"/ios/build/*; do
+        [ "${dir##*/}" = generated ] || offer rn-build "$project" "ios/build/${dir##*/}"
+    done
+}
+
 plan_project() {
     local project="$1" sub
     grep -E '"react-native"[[:space:]]*:' "$project/package.json" >/dev/null 2>&1 || return 0
     if worked_on_recently "$project"; then log "action=KEEP reason=recent-changes target=\"$project\""; return 0; fi
     if wanted build; then
-        for sub in ios/build android/build android/app/build android/app/.cxx .expo; do offer rn-build "$project" "$sub"; done
+        offer_ios_build "$project"
+        for sub in android/build android/app/build android/app/.cxx .expo; do offer rn-build "$project" "$sub"; done
     fi
     wanted dependencies || return 0
     if has_lock_file "$project"; then offer rn-dependencies "$project" node_modules
