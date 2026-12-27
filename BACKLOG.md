@@ -11,9 +11,9 @@ Updated after each piece of work. Status: **Done**, **In review** (in an open pu
 | 3 | Run summary and history | Done | Terminal and menu bar app |
 | 4 | Rename to a cross-platform name | Done | BuildBroom |
 | 5 | Show the app icon on notifications | Done | Falls back to Script Editor without the app |
-| 6 | Android support | In review | Passes with a sample app on GitHub. Not tried on a real project |
-| 7 | Flutter support | In review | Passes with a sample app on GitHub. Not tried on a real project |
-| 8 | React Native support | In review | Passes with a sample app on GitHub. Not tried on a real project |
+| 6 | Android support | Done | Merged. Passes with a sample app on GitHub; not yet tried on a real project |
+| 7 | Flutter support | Done | Merged. Passes with a sample app on GitHub; not yet tried on a real project |
+| 8 | React Native support | Done | Merged. Passes with a sample app on GitHub; not yet tried on a real project |
 
 A platform counts as working when its cleanup lists before it deletes, has tests for what it keeps, and has been tried on a real project.
 
@@ -22,7 +22,7 @@ A platform counts as working when its cleanup lists before it deletes, has tests
 | Item | Status | Notes |
 |---|---|---|
 | Require the `checks` result in the GitHub ruleset | Planned | A failing pull request can be merged until then |
-| Sample Android, Flutter and React Native apps on GitHub to test the cleanups | In review | Pull request 12 |
+| Sample Android, Flutter and React Native apps on GitHub to test the cleanups | Done | Run by adding a `sample:` label to a pull request |
 | Try the app windows and GitHub sign-in by hand | Planned | Built and drawn, not clicked through |
 | Try with two Xcode copies | Planned | Covered by tests with stand-ins only |
 | Ready-made, notarised app download | Planned | Needs a Developer ID certificate |
