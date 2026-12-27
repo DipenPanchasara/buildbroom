@@ -328,6 +328,7 @@ finish() {
     has_task branches && parts="$parts, $(state_get branches) branches"
     has_task xcode && parts="$parts, $(state_get xcode) Xcode items"
     notify "MacCleaner finished" "Removed ${parts#, }. Freed $(gb "$freed") GB, $(gb "$after") GB free."
+    state_set last_result "Removed ${parts#, }. Freed $(gb "$freed") GB."
     state_set last_success "$(now)"
     state_clear pending_since; state_clear postponed_until; state_clear git_done; state_clear wait_notified
     log "finished freed_kb=$freed free_kb=$after"
