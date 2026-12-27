@@ -37,6 +37,31 @@ usable_dir() {
     return 1
 }
 
+# A file changed within DAYS, not counting what tools generate.
+worked_on_recently() {
+    local recent
+    recent="$(find "$1" \( -name build -o -name .dart_tool -o -name .git -o -name Pods -o -name .gradle -o -name .cxx -o -name .expo \
+        -o -name .symlinks -o -name node_modules \) -prune -o -type f ! -name .DS_Store -mtime "-$((DAYS + 1))" -print 2>/dev/null | head -n 1)"
+    [ -n "$recent" ]
+}
+
+# Every file of one name under the comma separated folders, four levels deep, outside generated folders.
+find_project_files() {
+    local folders=() folder
+    IFS=',' read -r -a folders <<< "$1"
+    for folder in ${folders[@]+"${folders[@]}"}; do
+        # shellcheck disable=SC2088  # a literal ~ typed into the settings is matched here
+        case "$folder" in ("~/"*) folder="$HOME/${folder#\~/}" ;; esac
+        folder="${folder%/}"
+        [ -d "$folder" ] || { echo "⚠️  Folder not found: $folder" >&2; continue; }
+        find "$folder" -maxdepth 5 \( -name build -o -name node_modules -o -name Pods -o -name Library -o -name '.?*' \) -prune \
+            -o -name "$2" -print 2>/dev/null
+    done | sort -u
+}
+
+# True when git tracks anything at this path inside the project.
+tracked_by_git() { [ -n "$(git -C "$1" ls-files -- "$2" 2>/dev/null | head -n 1)" ]; }
+
 # kind, path, reason, label. Only a real folder (not a link) is ever listed.
 add() {
     local kind="$1" path="$2" reason="$3" label="${4:-}" size

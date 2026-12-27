@@ -31,11 +31,12 @@
 # BB_ name wins over the file (BB_IDLE_THRESHOLD in seconds, BB_WARN_SECONDS,
 # BB_GIVE_UP_HOURS, BB_RETRY_MINUTES).
 #
-#   TASKS=worktrees,branches,xcode     which cleanups to run (add android, flutter to include them)
+#   TASKS=worktrees,branches,xcode     which cleanups to run (add android, flutter, react-native)
 #   ANDROID_STEPS=gradle,studio-caches   or all, emulators, system-images
 #   ANDROID_DAYS=30  KEEP_EMULATORS=a,b   age limit, and emulators never removed
 #   FLUTTER_STEPS=build   or all, pub-cache      FLUTTER_DAYS=30
-#   PROJECT_DIRS=/a,/b    folders searched for Flutter projects (default: REPO)
+#   PROJECT_DIRS=/a,/b    folders searched for Flutter and React Native projects (default: REPO)
+#   RN_STEPS=build,metro-cache   or all, dependencies, package-caches      RN_DAYS=30
 #   BRANCH_SCOPE=both                  local | remote | both
 #   KEEP_BRANCHES=a,b  KEEP_WORKTREES=c   names to protect
 #   XCODE_STEPS=all                    all | default | simulators,derived-data,device-support,spm-cache,compiler-caches
@@ -137,6 +138,8 @@ KEEP_EMULATORS="$(cfg KEEP_EMULATORS "")"
 FLUTTER_STEPS="$(lower "$(cfg FLUTTER_STEPS build)" | tr -d ' ')"
 FLUTTER_DAYS="$(cfg FLUTTER_DAYS 30)"
 PROJECT_DIRS="$(cfg PROJECT_DIRS "")"
+RN_STEPS="$(lower "$(cfg RN_STEPS build,metro-cache)" | tr -d ' ')"
+RN_DAYS="$(cfg RN_DAYS 30)"
 CLOSE_XCODE="$(lower "$(cfg CLOSE_XCODE yes)")"
 WARNING="$(lower "$(cfg WARNING fullscreen)")"
 [ "$(lower "$(cfg NOTIFY yes)")" = "no" ] && NOTIFY=false
@@ -167,6 +170,12 @@ if [ "$FLUTTER_STEPS" != all ]; then
     done
 fi
 case "$FLUTTER_DAYS" in ''|*[!0-9]*) invalid "FLUTTER_DAYS is not a number" flutter; FLUTTER_DAYS=30 ;; esac
+if [ "$RN_STEPS" != all ]; then
+    for step in ${RN_STEPS//,/ }; do
+        case "$step" in build|dependencies|metro-cache|package-caches) ;; *) invalid "RN_STEPS has an unknown step" react-native; break ;; esac
+    done
+fi
+case "$RN_DAYS" in ''|*[!0-9]*) invalid "RN_DAYS is not a number" react-native; RN_DAYS=30 ;; esac
 case "$ANDROID_DAYS" in ''|*[!0-9]*) invalid "ANDROID_DAYS is not a number" android; ANDROID_DAYS=30 ;; esac
 [ "$CLOSE_XCODE" = "yes" ] || CLOSE_XCODE=no
 case "$WARNING" in fullscreen|notification|none) ;; *) WARNING="fullscreen" ;; esac
@@ -333,6 +342,18 @@ flutter_phase() {
     state_set flutter "$(count_of "$out" items)"
 }
 
+react_native_phase() {
+    local out rc args=(--days "$RN_DAYS" --steps "$RN_STEPS")
+    has_task react-native || return 0
+    [ -n "${PROJECT_DIRS:-$REPO}" ] && args+=(--projects "${PROJECT_DIRS:-$REPO}")
+    if [ "$DRY_RUN" = true ]; then
+        run_script react-native.sh "${args[@]}" --dry-run || problem "The React Native list could not be made"; return 0
+    fi
+    out="$(run_script react-native.sh "${args[@]}" --apply --yes)"; rc=$?; echo "$out"
+    [ $rc -eq 0 ] || problem "React Native cleanup failed"
+    state_set react_native "$(count_of "$out" items)"
+}
+
 git_phase() {
     local out rc mode=(--apply --yes) args=() line repos=() repo worktrees=0 waiting=0 n
     [ "$DRY_RUN" = true ] && mode=(--dry-run)
@@ -373,6 +394,7 @@ git_phase() {
     has_task branches && state_set branches_waiting "$waiting"
     android_phase
     flutter_phase
+    react_native_phase
     state_set git_done 1
 }
 
@@ -439,6 +461,7 @@ finish() {
     has_task xcode && parts="$parts, $(state_get xcode) Xcode items"
     has_task android && parts="$parts, $(state_get android) Android items"
     has_task flutter && parts="$parts, $(state_get flutter) Flutter items"
+    has_task react-native && parts="$parts, $(state_get react_native) React Native items"
     local removed="Removed ${parts#, }." extra="" waiting problems title="BuildBroom finished"
     [ -n "$parts" ] || removed=""
     waiting="$(state_get branches_waiting)"; problems="$(state_get problems)"
@@ -470,7 +493,7 @@ case "$ACTION" in
     scheduled|now)
         if [ "$DRY_RUN" != true ]; then
             export BB_SESSION="$RUN_ID"; state_set session "$BB_SESSION"; history_record "$BB_SESSION" run 0 "$ACTION"
-            state_set pending_since "$started"; state_clear postponed_until; state_clear git_done; state_clear wait_notified; state_clear xcode; state_clear android; state_clear flutter; state_clear problems; state_clear branches_waiting
+            state_set pending_since "$started"; state_clear postponed_until; state_clear git_done; state_clear wait_notified; state_clear xcode; state_clear android; state_clear flutter; state_clear react_native; state_clear problems; state_clear branches_waiting
             [ -z "$INVALID" ] || problem "Skipped because of a setting:$INVALID"
             state_set free_before_kb "$(free_kb)"
             notify "BuildBroom started" "$(gb "$(free_kb)") GB free. Running: ${TASKS//,/, }."

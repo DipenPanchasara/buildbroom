@@ -2,7 +2,7 @@
 
 <h1 align="center">BuildBroom</h1>
 <p align="center"><b>Disk cleanup for app developers on a Mac</b></p>
-<p align="center">iOS and Xcode, with Android and Flutter (new, not yet tried on real projects). React Native is planned.</p>
+<p align="center">iOS and Xcode, with Android, Flutter and React Native (new, not yet tried on real projects).</p>
 
 BuildBroom removes what piles up on a developer Mac: old DerivedData, unused simulators, old device symbols, package caches and merged git worktrees. It lists merged branches so you can pick which to delete. It runs on your schedule, from the menu bar or the Terminal.
 
@@ -61,6 +61,25 @@ It is new: it is covered by tests but has not yet been tried on a real Flutter p
 | Downloaded packages in the pub cache | You turn the step on and no globally activated tool uses the cache | No |
 
 Never removed: your source files, a build folder holding files tracked by git, and the Flutter SDK. It is skipped while a `flutter` command is running.
+
+## React Native
+
+Off until you turn it on. See what it would remove first:
+
+```bash
+buildbroom react-native --projects ~/code --dry-run --steps all
+```
+
+It is new: it is covered by tests but has not yet been tried on a real React Native project.
+
+| Item | Removed only when | Step on by default |
+|---|---|---|
+| `ios/build` (not its `generated` folder), `android/build`, `android/app/build`, `.expo` | The project is idle for 30 days | Yes |
+| Metro temporary caches | Not used for 30 days | Yes |
+| `node_modules`, `ios/Pods` | The project is idle and a lock file can restore them. Hand edits inside them are lost | No |
+| npm, Yarn and CocoaPods caches | You turn the step on. Every project downloads again | No |
+
+Never removed: your source files and anything tracked by git. It is skipped while Metro or a React Native command is running.
 
 ## The rules
 
@@ -145,6 +164,7 @@ The menu bar shows the same broom as the app icon. From left: ready, paused, wai
 | `buildbroom worktrees`, `branches`, `xcode` | One cleanup on its own (`--help` for options) |
 | `buildbroom android` | Android cleanup on its own (`--help` for steps) |
 | `buildbroom flutter` | Flutter cleanup on its own |
+| `buildbroom react-native` | React Native cleanup on its own |
 | `buildbroom history` | What past runs removed and how much. `buildbroom history 1` lists the newest run |
 | `buildbroom logs` / `uninstall` | Open the logs, or remove BuildBroom |
 

@@ -13,7 +13,7 @@ Updated after each piece of work. Status: **Done**, **In review** (in an open pu
 | 5 | Show the app icon on notifications | Done | Falls back to Script Editor without the app |
 | 6 | Android support | In review | Waiting for people to try it on real projects |
 | 7 | Flutter support | In review | Needs a try on a real project |
-| 8 | React Native support | Planned | Starts when Flutter works |
+| 8 | React Native support | In review | Needs a try on a real project |
 
 A platform counts as working when its cleanup lists before it deletes, has tests for what it keeps, and has been tried on a real project.
 
@@ -22,6 +22,7 @@ A platform counts as working when its cleanup lists before it deletes, has tests
 | Item | Status | Notes |
 |---|---|---|
 | Require the `checks` result in the GitHub ruleset | Planned | A failing pull request can be merged until then |
+| Sample Android, Flutter and React Native apps on GitHub to test the cleanups | Proposed | There are no real projects to test with |
 | Try the app windows and GitHub sign-in by hand | Planned | Built and drawn, not clicked through |
 | Try with two Xcode copies | Planned | Covered by tests with stand-ins only |
 | Ready-made, notarised app download | Planned | Needs a Developer ID certificate |
