@@ -18,7 +18,7 @@ git config commit.template .gitmessage
 scripts/check.sh
 ```
 
-It checks file style, lints the shell scripts and Swift code, and runs all tests. GitHub runs the same script on every pull request. The tests work on temporary folders and fake tools, and never clean your Mac.
+It checks file style, lints the shell scripts and Swift code, and runs all tests. GitHub runs the same script when a pull request is ready for review, and again on each new push. On a draft the `checks` result stays red until you mark it ready. The tests work on temporary folders and fake tools, and never clean your Mac.
 
 The lint tools are optional on your Mac (a missing one is skipped) and required on GitHub:
 

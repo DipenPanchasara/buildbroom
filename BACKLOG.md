@@ -7,7 +7,7 @@ Updated after each piece of work. Status: **Done**, **In review** (in an open pu
 | # | Item | Status | Notes |
 |---|---|---|---|
 | 1 | Use the app icon in the menu bar and the warning | Done | [Pull request 1](https://github.com/DipenPanchasara/xcsweep/pull/1) |
-| 2 | One check script for contributors: style, lint and tests | In review | [Pull request 3](https://github.com/DipenPanchasara/xcsweep/pull/3) |
+| 2 | One check script for contributors: style, lint and tests | Done | [Pull request 3](https://github.com/DipenPanchasara/xcsweep/pull/3) |
 | 3 | Rename to a cross-platform name | Blocked | Waiting for the name to be chosen |
 | 4 | Show the app icon on notifications | Planned | They show the Script Editor icon today |
 | 5 | Android support | Planned | Starts after the rename |
@@ -20,7 +20,7 @@ A platform counts as working when its cleanup lists before it deletes, has tests
 
 | Item | Status | Notes |
 |---|---|---|
-| Make the test jobs required in the GitHub ruleset | Planned | A failing pull request can be merged today |
+| Require the `checks` result in the GitHub ruleset | Planned | A failing pull request can be merged until then |
 | Try the app windows and GitHub sign-in by hand | Planned | Built and drawn, not clicked through |
 | Try with two Xcode copies | Planned | Covered by tests with stand-ins only |
 | Ready-made, notarised app download | Planned | Needs a Developer ID certificate |

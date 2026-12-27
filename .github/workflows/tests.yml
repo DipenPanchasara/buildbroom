@@ -3,21 +3,28 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   lint-shell:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - run: scripts/check.sh shell --require-tools
   lint-swift:
+    if: github.event.pull_request.draft != true
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
       - run: brew install swiftlint
       - run: scripts/check.sh swift --require-tools
   test:
+    if: github.event.pull_request.draft != true
     strategy:
       fail-fast: false
       matrix:
@@ -26,3 +33,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: scripts/check.sh tests
+  # The one check to require in the branch ruleset. GitHub counts a skipped job as passed,
+  # so this one always runs and fails unless every job above really succeeded.
+  checks:
+    if: always()
+    needs: [lint-shell, lint-swift, test]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "lint-shell, lint-swift, test: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "Not passed. A draft is checked once it is marked ready for review."; exit 1; }
+          done
