@@ -81,7 +81,7 @@ struct XcSweepApp: App {
         MenuBarExtra {
             MenuContent(model: model)
         } label: {
-            Image(systemName: model.iconName)
+            Image(nsImage: MenuBarIcon.image(for: model.status.phase))
         }
         Window("XcSweep Settings", id: "settings") { SettingsView(model: model) }
             .windowResizability(.contentSize)
@@ -95,6 +95,11 @@ struct XcSweepApp: App {
 @main
 enum Main {
     static func main() {
+        // `--render-menu-icons out.png` draws the four menu bar states, enlarged.
+        if let index = CommandLine.arguments.firstIndex(of: "--render-menu-icons"), index + 1 < CommandLine.arguments.count {
+            renderMenuIcons(to: CommandLine.arguments[index + 1])
+            return
+        }
         // `--render-preview out.png` draws the Run Now list with made-up folders.
         if let index = CommandLine.arguments.firstIndex(of: "--render-preview"), index + 1 < CommandLine.arguments.count {
             renderPreview(to: CommandLine.arguments[index + 1])
@@ -112,6 +117,20 @@ enum Main {
             return
         }
         XcSweepApp.main()
+    }
+
+    @MainActor
+    private static func renderMenuIcons(to path: String) {
+        _ = NSApplication.shared
+        let phases: [RunStatus.Phase] = [.idle, .paused, .waiting, .notSetUp]
+        let row = HStack(spacing: 24) {
+            ForEach(0..<phases.count, id: \.self) { index in
+                Image(nsImage: MenuBarIcon.image(for: phases[index])).renderingMode(.template).foregroundStyle(.black)
+                    .scaleEffect(5).frame(width: 96, height: 96)
+            }
+        }
+        .padding().background(Color.white)
+        render(row, width: 500, height: 130, to: path)
     }
 
     @MainActor

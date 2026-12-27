@@ -82,6 +82,14 @@ function run(argv) {
         var view = win.contentView;
         view.setWantsLayer(true);
 
+        var iconPath = ObjC.unwrap($.NSHomeDirectory()) + '/Applications/XcSweep.app/Contents/Resources/AppIcon.icns';
+        var icon = $.NSImage.alloc.initWithContentsOfFile($(iconPath));
+        if (!icon.isNil()) {
+            icon.setSize($.NSMakeSize(96, 96));
+            var iconView = $.NSImageView.imageViewWithImage(icon);
+            iconView.setTranslatesAutoresizingMaskIntoConstraints(false);
+            place(view, iconView, 0, -200, 96);
+        }
         var title = label('XcSweep', 48, true, 1, width);
         var message = label(detail, 20, false, 0.85, width);
         var clockLabel = label(clock(remaining), 72, true, 1, width);
