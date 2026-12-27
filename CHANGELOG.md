@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Notifications show the BuildBroom icon.
 - Renamed from XcSweep to BuildBroom. If you installed XcSweep, run `xcsweep uninstall` first, then install BuildBroom.
 - Each run ends with a summary of what it removed, and `buildbroom history` and **History…** list past runs.
 

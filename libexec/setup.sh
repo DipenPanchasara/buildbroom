@@ -54,7 +54,7 @@ SUPPORT_DIR="${BB_SUPPORT_DIR:-$HOME/Library/Application Support/BuildBroom}"
 AGENTS_DIR="${BB_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
 LOG_DIR="${BB_CLEANUP_LOG_DIR:-$HOME/Library/Logs/BuildBroom}"
 CONFIG_FILE="$SUPPORT_DIR/cleanup.conf"
-FILES=(setup.sh run.sh worktrees.sh branches.sh xcode.sh history.sh warning.js)      # copied from this folder to $SUPPORT_DIR/libexec
+FILES=(setup.sh run.sh worktrees.sh branches.sh xcode.sh history.sh notify.sh warning.js)      # copied from this folder to $SUPPORT_DIR/libexec
 APP_PATH="${BB_APP_PATH:-$HOME/Applications/BuildBroom.app}"
 MENU_LABEL="com.buildbroom.menubar"
 MENU_PLIST="$AGENTS_DIR/$MENU_LABEL.plist"
@@ -287,14 +287,16 @@ wanted_tasks() { echo "${TASKS:-worktrees,branches,xcode}"; }
 open_settings() { [ "$INTERACTIVE" = true ] && has open && open "$1" >/dev/null 2>&1; return 0; }
 
 test_notification() {
+    local way who
     [ "$NOTIFY" = "yes" ] || return 0
     ask_yes "Send a test notification now?" y || return 0
-    osascript -e 'display notification "If you can read this, notifications work." with title "BuildBroom test"' >/dev/null 2>&1
+    way="$(bash "$SCRIPT_DIR/notify.sh" "BuildBroom test" "If you can read this, notifications work.")"
     if ask_yes "Did a notification appear?" y; then return 0; fi
-    warn "Notifications from scripts are shown under 'Script Editor'. Turn them on:"
-    note "System Settings > Notifications > Script Editor > Allow Notifications"
+    who="Script Editor"; [ "$way" = app ] && who="BuildBroom"
+    warn "These notifications are listed under '$who'. Turn them on:"
+    note "System Settings > Notifications > $who > Allow Notifications"
     open_settings "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
-    ask_yes "Try the test again after changing it?" y && osascript -e 'display notification "Second test." with title "BuildBroom test"' >/dev/null 2>&1
+    ask_yes "Try the test again after changing it?" y && bash "$SCRIPT_DIR/notify.sh" "BuildBroom test" "Second test." >/dev/null
     ask_yes "Did it appear this time?" y || warn "Continuing without a working notification; the run still happens and is logged."
     return 0
 }

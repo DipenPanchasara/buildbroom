@@ -133,7 +133,7 @@ Please open an issue if something is wrong on your setup.
 
 ## Permissions
 
-- **Notifications** from scripts appear under *Script Editor* in System Settings > Notifications.
+- **Notifications** come from BuildBroom: allow them when macOS asks. Without the menu bar app, or if you do not allow them, they appear under *Script Editor*.
 - **Automation** permission is needed to ask Xcode to quit.
 - **Background items:** keep BuildBroom allowed in System Settings > General > Login Items & Extensions.
 

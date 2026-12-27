@@ -1055,6 +1055,45 @@ class CleanupScheduledTests(unittest.TestCase):
         self.assertIn("last_success", self.run_script("--status").stdout)
 
 
+class NotifyTests(unittest.TestCase):
+    """notify.sh: the app sends the notification when it can, otherwise a script notification does."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.sent = self.root / "sent"
+        self.app = self.root / "BuildBroom.app"
+        (self.app / "Contents/MacOS").mkdir(parents=True)
+        self.fake(self.root / "osascript", "script", 0)
+
+    def fake(self, path, label, code):
+        path.write_text('#!/bin/sh\necho "%s $*" >> "%s"\nexit %d\n' % (label, self.sent, code))
+        path.chmod(0o755)
+
+    def notify(self, app_code=0, marked=True):
+        (self.app / "Contents/Info.plist").write_text("BuildBroomNotifications" if marked else "old app")
+        self.fake(self.app / "Contents/MacOS/BuildBroom", "app", app_code)
+        env = {"HOME": str(self.root), "PATH": "%s:/usr/bin:/bin" % self.root, "BB_APP_PATH": str(self.app)}
+        done = subprocess.run(["bash", str(HERE / "notify.sh"), 'A "title"', "done"], env=env,
+                              capture_output=True, text=True)
+        return done.stdout.strip(), self.sent.read_text().splitlines()
+
+    def test_the_app_sends_it(self):
+        way, sent = self.notify()
+        self.assertEqual(way, "app")
+        self.assertEqual(sent, ['app --notify A "title" done'])
+
+    def test_a_refusal_falls_back_to_a_script_notification(self):
+        way, sent = self.notify(app_code=1)
+        self.assertEqual(way, "script")
+        self.assertIn('with title "A \\"title\\""', sent[-1])
+
+    def test_an_older_app_is_not_started(self):
+        way, sent = self.notify(marked=False)
+        self.assertEqual(way, "script")
+        self.assertEqual(len(sent), 1)
+
+
 class InstallTests(unittest.TestCase):
     """setup.sh: checks the Mac, asks only what applies, and writes valid launchd agents."""
 
