@@ -78,8 +78,9 @@ IDLE_MINUTES=10; RETRY_MINUTES=30; GIVE_UP_HOURS=24; KEEP_BRANCHES=""; KEEP_WORK
 NOTIFY=yes; REPO=""; KEEP_SIMULATORS=""
 ANDROID_STEPS=gradle,studio-caches; ANDROID_DAYS=30; KEEP_EMULATORS=""
 # Folders that are not in their usual place. A scheduled job does not see your shell's variables.
-# shellcheck disable=SC2034  # AVD_DIR is only read through its name
-GRADLE_HOME_DIR="${GRADLE_USER_HOME:-}"; ANDROID_SDK_DIR="${ANDROID_HOME:-}"; AVD_DIR="${ANDROID_AVD_HOME:-}"
+GRADLE_HOME_DIR="${GRADLE_USER_HOME:-}"; ANDROID_SDK_DIR="${ANDROID_HOME:-}"
+# shellcheck disable=SC2034  # only read through its name
+AVD_DIR="${ANDROID_AVD_HOME:-}"
 
 setting() { OPT_SET="$OPT_SET$1,"; }
 given() { case "$OPT_SET" in *",$1,"*) return 0 ;; esac; return 1; }
