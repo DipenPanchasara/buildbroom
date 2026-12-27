@@ -6,6 +6,17 @@ on:
 permissions:
   contents: read
 jobs:
+  lint-shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check.sh shell --require-tools
+  lint-swift:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install swiftlint
+      - run: scripts/check.sh swift --require-tools
   test:
     strategy:
       fail-fast: false
@@ -14,7 +25,4 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Script tests
-        run: python3 -m unittest discover -s tests
-      - name: App tests
-        run: cd app && swift test
+      - run: scripts/check.sh tests
