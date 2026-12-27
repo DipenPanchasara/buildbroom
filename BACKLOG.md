@@ -1,0 +1,31 @@
+# Backlog
+
+Updated after each piece of work. Status: **Done**, **In review** (in an open pull request), **Next**, **Planned** or **Blocked**.
+
+## Current order
+
+| # | Item | Status | Notes |
+|---|---|---|---|
+| 1 | Use the app icon in the menu bar and the warning | In review | [Pull request 1](https://github.com/DipenPanchasara/xcsweep/pull/1) |
+| 2 | Rename to a cross-platform name | Blocked | Waiting for the name to be chosen |
+| 3 | Show the app icon on notifications | Planned | They show the Script Editor icon today |
+| 4 | Android support | Planned | Starts after the rename |
+| 5 | Flutter support | Planned | Starts when Android works |
+| 6 | React Native support | Planned | Starts when Flutter works |
+
+A platform counts as working when its cleanup lists before it deletes, has tests for what it keeps, and has been tried on a real project.
+
+## Other open items
+
+| Item | Status | Notes |
+|---|---|---|
+| Try the app windows and GitHub sign-in by hand | Planned | Built and drawn, not clicked through |
+| Try with two Xcode copies | Planned | Covered by tests with stand-ins only |
+| Ready-made, notarised app download | Planned | Needs a Developer ID certificate |
+
+## Done
+
+- Safety fixes: shared branches, new worktrees, ignored files, recent simulators and build folders, settings typos, reported failures, preview before Run Now.
+- Branches are deleted only when picked, with GitHub sign-in from the app.
+- Custom DerivedData, more device symbol folders and several Xcode copies.
+- Renamed to XcSweep and published with the MIT licence, README and tests on GitHub.
