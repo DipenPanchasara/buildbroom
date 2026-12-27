@@ -22,6 +22,12 @@ It checks file style, lints the shell scripts and Swift code, and runs all tests
 
 To try a platform cleanup on a real sample app, add `sample:android`, `sample:flutter` or `sample:react-native` to the pull request. It runs on a GitHub Mac runner, takes up to about 20 minutes, and runs again on each push while the label is there. Nothing runs without a label.
 
+The Xcode cleanup has its own sample app test that runs on your Mac. It builds and cleans only in a temporary folder, so your own Xcode data is not touched:
+
+```bash
+tests/samples/xcode.sh
+```
+
 The lint tools are required on GitHub and by the pre-push hook. Run by hand, `scripts/check.sh` skips a missing one with a warning:
 
 ```bash
