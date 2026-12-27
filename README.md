@@ -21,7 +21,7 @@ git clone <this repository> && cd MacCleaner
 
 That is all. It builds the menu bar app, runs the setup questions, links the `maccleaner` command and starts the menu bar icon at every login. No Swift on the Mac? It offers to install the command line tools, or carries on with the command line only (`./install.sh --no-app` does that on purpose).
 
-Run it inside a git repository to have its worktrees and branches cleaned, or add repositories later in the menu bar Settings (or with `--repo <path>`).
+Setup lists the git repositories it finds in your project folders. Type numbers to switch them on or off, or drag a folder into the Terminal window to add one. You can change the list later in the menu bar Settings (**Add Repository…**) or with `--repo <path>`.
 
 Setup:
 

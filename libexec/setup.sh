@@ -206,6 +206,7 @@ detect() {
     # Repositories: flags, the saved ones, or the repository you are in now (its main checkout).
     if [ -z "$REPO" ] && [ "$GIT_OK" = true ]; then
         REPO="$(git -C "$PWD" worktree list --porcelain 2>/dev/null | awk '/^worktree / { sub(/^worktree /, ""); print; exit }')"
+        [ "$REPO" = "$ROOT_DIR" ] && REPO=""      # running the installer from this tool's own folder
     fi
     check_repos
 }
@@ -318,13 +319,90 @@ valid_days() {
 }
 valid_number() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -ge "${2:-0}" ]; }
 
+# --- Choosing git repositories ----------------------------------------------------
+
+# Git repositories found in the usual project folders (main checkouts only, at most 15).
+find_repositories() {
+    local base dir
+    for base in "$HOME/Projects" "$HOME/Developer" "$HOME/Code" "$HOME/dev" "$HOME/src" "$HOME/Sites" "$HOME/Documents"; do
+        [ -d "$base" ] || continue
+        find "$base" -maxdepth 4 \( -name node_modules -o -name .build -o -name Pods -o -name Library -o -name worktrees -o -name .claude \) -prune \
+            -o -name .git -type d -print 2>/dev/null
+    done | while read -r dir; do dirname "$dir"; done | awk '!seen[$0]++' | grep -v "^$ROOT_DIR\$" | head -15
+}
+
+# Turns what the user typed or dragged into a folder into a plain path: quotes, backslashes and ~ handled.
+clean_path() {
+    local p="$1"
+    p="${p#"${p%%[![:space:]]*}"}"; p="${p%"${p##*[![:space:]]}"}"
+    case "$p" in \'*\') p="${p#\'}"; p="${p%\'}" ;; \"*\") p="${p#\"}"; p="${p%\"}" ;; esac
+    p="$(printf '%s' "$p" | sed 's/\\\(.\)/\1/g')"
+    case "$p" in "~") p="$HOME" ;; "~/"*) p="$HOME/${p#\~/}" ;; esac
+    printf '%s' "${p%/}"
+}
+
+choose_repositories() {
+    local candidates=() selected=() i n item line token path
+    # Found repositories, plus the ones already chosen (flags, saved settings, the folder you are in).
+    IFS=',' read -r -a selected <<< "$REPO"
+    for item in ${selected[@]+"${selected[@]}"}; do candidates+=("$item"); done
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        in_list "$item" "$(IFS=,; echo "${candidates[*]-}")" || candidates+=("$item")
+    done < <(find_repositories)
+
+    say; say "Which git repositories should MacCleaner clean?"
+    say "It removes worktrees and branches that are already merged. Your work in progress is never touched."
+    while true; do
+        say
+        if [ "${#candidates[@]}" -eq 0 ]; then
+            say "  No git repositories found in your usual project folders."
+        else
+            i=0
+            for item in "${candidates[@]}"; do
+                i=$((i + 1))
+                printf '  %2d) [%s] %s\n' "$i" "$(in_list "$item" "$(IFS=,; echo "${selected[*]-}")" && echo x || echo ' ')" "$item"
+            done
+        fi
+        say
+        say "  Type numbers to switch them on or off (for example 1,3), 'all' or 'none',"
+        say "  or type or drag a folder here to add it. Press Return when the [x] list is right."
+        printf '> '
+        line=""; read -r line || line=""
+        [ -n "$line" ] || break
+        case "$line" in
+            none) selected=() ;;
+            all) selected=(${candidates[@]+"${candidates[@]}"}) ;;
+            *[!0-9,\ ]*)
+                path="$(clean_path "$line")"
+                if [ -d "$path" ] && git -C "$path" rev-parse --git-dir >/dev/null 2>&1; then
+                    path="$(git -C "$path" worktree list --porcelain 2>/dev/null | awk '/^worktree / { sub(/^worktree /, ""); print; exit }')"
+                    in_list "$path" "$(IFS=,; echo "${candidates[*]-}")" || candidates+=("$path")
+                    in_list "$path" "$(IFS=,; echo "${selected[*]-}")" || selected+=("$path")
+                else warn "'$path' is not a git repository (a folder with a .git inside). Try again."; fi ;;
+            *)
+                n=${#candidates[@]}
+                for token in ${line//,/ }; do
+                    if [ "$token" -ge 1 ] && [ "$token" -le "$n" ]; then
+                        item="${candidates[$((token - 1))]}"
+                        if in_list "$item" "$(IFS=,; echo "${selected[*]-}")"; then
+                            local keep=() s2; for s2 in "${selected[@]}"; do [ "$s2" = "$item" ] || keep+=("$s2"); done
+                            selected=(${keep[@]+"${keep[@]}"})
+                        else selected+=("$item"); fi
+                    else warn "$token is not in the list."; fi
+                done ;;
+        esac
+    done
+    REPO="$(IFS=,; echo "${selected[*]-}")"
+    check_repos
+    [ -n "$BAD_REPOS" ] && warn "Not a git repository, left out: $BAD_REPOS"
+    return 0
+}
+
 choose_settings() {
     local avail wanted task
     if ! given REPO && [ "$INTERACTIVE" = true ] && { in_list worktrees "$(wanted_tasks)" || in_list branches "$(wanted_tasks)"; }; then
-        ask_text "Git repositories to clean, comma separated (type none to skip)" "${REPO:-none}"
-        REPO="$REPLY"; [ "$REPO" = "none" ] && REPO=""
-        check_repos
-        [ -n "$BAD_REPOS" ] && warn "Not a git repository, left out: $BAD_REPOS"
+        choose_repositories
     fi
     avail="$(available_tasks)"
     # Tasks: only what this Mac can do, and only from what was asked for.

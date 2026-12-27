@@ -914,6 +914,46 @@ class InstallTests(unittest.TestCase):
         self.assertIn("Tasks this Mac can do", result.stdout)
         self.assertFalse((self.root / "support").exists())
 
+    def make_repo(self, *parts):
+        path = self.root.joinpath(*parts)
+        path.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=path, check=True, capture_output=True)
+        return path
+
+    def repo_answers(self, first):
+        """The wizard asks about repositories first; the rest of its questions get their defaults."""
+        return first + "\n" * 20 + "n\n"
+
+    def test_the_repository_step_lists_found_repositories_and_the_current_folder(self):
+        found = self.make_repo("Projects", "alpha")
+        out = self.run_script("--ask", answers=self.repo_answers("\n")).stdout
+        self.assertIn("Which git repositories should MacCleaner clean?", out)
+        self.assertIn("[x] %s" % self.repo.resolve(), out)          # the folder you are in is switched on
+        self.assertIn("[ ] %s" % found, out)              # a found one is offered, but off
+
+    def test_numbers_switch_repositories_on_and_off(self):
+        found = self.make_repo("Projects", "alpha")
+        self.run_script("--ask", answers=self.repo_answers("1,2\n\n"))
+        repos = self.config()["REPO"].split(",")
+        self.assertIn(str(found), repos)
+        self.assertNotIn(str(self.repo.resolve()), repos)
+
+    def test_a_dragged_folder_with_quotes_and_spaces_is_added(self):
+        spaced = self.make_repo("my projects", "beta app")
+        self.run_script("--ask", answers=self.repo_answers("'%s'\n\n" % spaced))
+        self.assertIn(str(spaced.resolve()), self.config()["REPO"].split(","))   # git reports /private/var paths
+
+    def test_a_folder_that_is_not_a_repository_is_refused_and_asked_again(self):
+        (self.root / "plain").mkdir()
+        out = self.run_script("--ask", answers=self.repo_answers("%s\n\n" % (self.root / "plain"))).stdout
+        self.assertIn("is not a git repository", out)
+        self.assertEqual(self.config()["REPO"], str(self.repo.resolve()))
+
+    def test_none_switches_everything_off(self):
+        self.run_script("--ask", answers=self.repo_answers("none\n\n"))
+        self.assertEqual(self.config()["REPO"], "")
+        self.assertNotIn("worktrees", self.config()["TASKS"])
+
     def test_the_wizard_asks_in_order_and_saves_the_answers(self):
         answers = "\n".join(["",                      # repositories: the one detected
                              "y", "n", "y",          # tasks: worktrees yes, branches no, xcode yes
