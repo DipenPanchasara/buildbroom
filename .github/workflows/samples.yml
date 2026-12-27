@@ -1,0 +1,24 @@
+name: Sample apps
+# Tries the Android, Flutter and React Native cleanups on real apps built with the real tools.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['libexec/**', 'tests/samples/**', '.github/workflows/samples.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: samples-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sample:
+    if: github.event.pull_request.draft != true
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, flutter, react-native]
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: tests/samples/run.sh ${{ matrix.platform }}
