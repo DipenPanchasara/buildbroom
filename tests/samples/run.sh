@@ -102,7 +102,7 @@ flutter_sample() {
     export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
     flutter config --no-analytics >/dev/null
     mkdir -p "$WORK/code"
-    (cd "$WORK/code" && flutter create -q sample)
+    (cd "$WORK/code" && flutter create sample >/dev/null)
     build_flutter() { (cd "$app" && flutter build apk --debug && flutter build ios --simulator); }
     (cd "$app" && flutter pub add path_provider)
     build_flutter
