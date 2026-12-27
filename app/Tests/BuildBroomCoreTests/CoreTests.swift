@@ -1,5 +1,5 @@
 import XCTest
-@testable import XcSweepCore
+@testable import BuildBroomCore
 
 final class SettingsTests: XCTestCase {
     func testDefaultsRoundTripThroughTheConfigText() {

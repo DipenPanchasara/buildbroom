@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. XcSweep deletes files, so the bar for a change is: it never removes something a person would want to keep.
+Thank you for helping. BuildBroom deletes files, so the bar for a change is: it never removes something a person would want to keep.
 
 ## Set up
 

@@ -6,14 +6,14 @@
 # Every planned, kept, declined and deleted item is written to a log file.
 #
 # Usage:
-#   xcsweep xcode                  # in a terminal: list, choose, confirm
-#   xcsweep xcode --dry-run        # list only, delete nothing
-#   xcsweep xcode --apply          # list, then one question to delete all
-#   xcsweep xcode --apply --yes    # delete all, no questions (automation)
-#   xcsweep xcode --simulators --days 60
-#   xcsweep xcode --all            # include SwiftPM and compiler caches
-#   xcsweep xcode --keep "iPhone 17"    # protect one more simulator name
-#   xcsweep xcode --history        # show the log path and its last lines
+#   buildbroom xcode                  # in a terminal: list, choose, confirm
+#   buildbroom xcode --dry-run        # list only, delete nothing
+#   buildbroom xcode --apply          # list, then one question to delete all
+#   buildbroom xcode --apply --yes    # delete all, no questions (automation)
+#   buildbroom xcode --simulators --days 60
+#   buildbroom xcode --all            # include SwiftPM and compiler caches
+#   buildbroom xcode --keep "iPhone 17"    # protect one more simulator name
+#   buildbroom xcode --history        # show the log path and its last lines
 #
 # Without a terminal (a pipe, a scheduled job) it only lists, unless --apply --yes.
 # --choose reads your choice from standard input even when it is not a terminal.
@@ -34,7 +34,7 @@
 # Never touched: simulator runtimes, Archives, booted simulators, and the
 # simulators named with --keep (add one --keep for each simulator to protect).
 #
-# Log: ~/Library/Logs/XcSweep/xcode-cleanup.log (one line per operation).
+# Log: ~/Library/Logs/BuildBroom/xcode-cleanup.log (one line per operation).
 
 set -uo pipefail
 
@@ -52,9 +52,9 @@ DO_COMPILER_CACHES=false
 KEEP_NAMES=()
 
 # The folders can be moved for the script's own tests.
-DEV_DIR="${XS_DEVELOPER_DIR:-$HOME/Library/Developer}"
-CACHES_DIR="${XS_CACHES_DIR:-$HOME/Library/Caches}"
-LOG_DIR="${XS_CLEANUP_LOG_DIR:-$HOME/Library/Logs/XcSweep}"
+DEV_DIR="${BB_DEVELOPER_DIR:-$HOME/Library/Developer}"
+CACHES_DIR="${BB_CACHES_DIR:-$HOME/Library/Caches}"
+LOG_DIR="${BB_CLEANUP_LOG_DIR:-$HOME/Library/Logs/BuildBroom}"
 LOG_FILE="$LOG_DIR/xcode-cleanup.log"
 DERIVED_ROOTS=("$DEV_DIR/Xcode/DerivedData")
 DEVICE_SUPPORT_ROOTS=()
@@ -63,7 +63,7 @@ for platform in iOS watchOS tvOS visionOS xrOS; do
 done
 # Xcode can keep DerivedData somewhere else (Settings > Locations). A location relative to
 # each project has no single folder to clean, so only a full path is used.
-CUSTOM_DERIVED="${XS_CUSTOM_DERIVED_DATA-$(defaults read com.apple.dt.Xcode IDECustomDerivedDataLocation 2>/dev/null)}"
+CUSTOM_DERIVED="${BB_CUSTOM_DERIVED_DATA-$(defaults read com.apple.dt.Xcode IDECustomDerivedDataLocation 2>/dev/null)}"
 # shellcheck disable=SC2088  # a literal ~ stored by Xcode is matched here
 case "$CUSTOM_DERIVED" in "~/"*) CUSTOM_DERIVED="$HOME/${CUSTOM_DERIVED#\~/}" ;; esac
 while [ "${CUSTOM_DERIVED%/}" != "$CUSTOM_DERIVED" ]; do CUSTOM_DERIVED="${CUSTOM_DERIVED%/}"; done
@@ -188,7 +188,7 @@ is_safe_target() {
 }
 
 xcode_is_running() {
-    [ "${XS_SKIP_PROCESS_CHECK:-}" = "1" ] && return 1
+    [ "${BB_SKIP_PROCESS_CHECK:-}" = "1" ] && return 1
     pgrep -x Xcode >/dev/null 2>&1 || pgrep -x xcodebuild >/dev/null 2>&1 || pgrep -x swift-build >/dev/null 2>&1
 }
 
@@ -214,7 +214,7 @@ add_path_candidate() {
 # The developer folder of every installed Xcode, one per line, the selected one first.
 # An empty line means: no full Xcode was found, so use whatever xcrun picks.
 xcode_developer_dirs() {
-    if [ -n "${XS_XCODE_DIRS+set}" ]; then printf '%s\n' "$XS_XCODE_DIRS" | tr ':' '\n'; return; fi
+    if [ -n "${BB_XCODE_DIRS+set}" ]; then printf '%s\n' "$BB_XCODE_DIRS" | tr ':' '\n'; return; fi
     local found app
     found="$({
         xcode-select -p 2>/dev/null
@@ -470,7 +470,7 @@ execute_item() {
     fi
     if [ $rc -eq 0 ]; then
         log "action=DELETE kind=$kind status=ok item=$n size_kb=$size name=\"$label\" target=\"$target\""
-        history_record "${XS_SESSION:-$RUN_ID}" "$kind" "$size" "$label"
+        history_record "${BB_SESSION:-$RUN_ID}" "$kind" "$size" "$label"
         echo "  removed $(human "$size")  $label"
         N_DONE=$((N_DONE + 1)); DONE_KB=$((DONE_KB + size))
     else
@@ -498,7 +498,7 @@ execute_selected() {
 }
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "🧹 XcSweep Xcode Cleanup ($MODE)"
+echo "🧹 BuildBroom Xcode Cleanup ($MODE)"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "Log: $LOG_FILE"
 

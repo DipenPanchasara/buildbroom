@@ -1,5 +1,5 @@
 import AppKit
-import XcSweepCore
+import BuildBroomCore
 
 /// The app icon's broom in one colour, so the menu bar matches the app. macOS tints it for light and dark.
 enum MenuBarIcon {
@@ -10,7 +10,7 @@ enum MenuBarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "XcSweep"
+        image.accessibilityDescription = "BuildBroom"
         return image
     }
 

@@ -1,15 +1,15 @@
 import AppKit
 import Foundation
-import XcSweepCore
+import BuildBroomCore
 import SwiftUI
 
-/// What the menu bar app knows and does. Every action goes through the `xcsweep` command.
+/// What the menu bar app knows and does. Every action goes through the `buildbroom` command.
 @MainActor
 final class AppModel: ObservableObject {
     @Published var status: RunStatus
     @Published var settings: CleanerSettings
     @Published var output: String = ""
-    @Published var outputTitle: String = "XcSweep"
+    @Published var outputTitle: String = "BuildBroom"
     @Published var isBusy = false
     @Published var saveMessage: String?
     /// The output window shows a preview that "Clean Now" would carry out.
@@ -66,7 +66,7 @@ final class AppModel: ObservableObject {
             let result = await runner.run(["run", "--now", "--yes"])
             isBusy = false
             refresh()
-            show(title: result.succeeded ? "Result" : "XcSweep finished with problems", result.output)
+            show(title: result.succeeded ? "Result" : "BuildBroom finished with problems", result.output)
         }
     }
 
@@ -117,9 +117,9 @@ final class AppModel: ObservableObject {
         show(title: "Branch cleanup", messages.joined(separator: "\n"))
     }
 
-    /// Signing in is done by GitHub's own tool in Terminal; XcSweep never sees a password or token.
+    /// Signing in is done by GitHub's own tool in Terminal; BuildBroom never sees a password or token.
     func signInToGitHub() {
-        runInTerminal("XcSweep GitHub Sign-in.command", """
+        runInTerminal("BuildBroom GitHub Sign-in.command", """
         if command -v gh >/dev/null; then gh auth login; else echo "Install the GitHub CLI first: https://cli.github.com"; fi
         """)
     }
@@ -152,7 +152,7 @@ final class AppModel: ObservableObject {
 
     /// The terminal wizard checks the Mac and offers fixes, so first-time setup happens there.
     func openSetupInTerminal() {
-        runInTerminal("XcSweep Setup.command", "\"\(locations.command.path)\" setup")
+        runInTerminal("BuildBroom Setup.command", "\"\(locations.command.path)\" setup")
     }
 
     private func runInTerminal(_ fileName: String, _ command: String) {

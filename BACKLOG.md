@@ -6,10 +6,10 @@ Updated after each piece of work. Status: **Done**, **In review** (in an open pu
 
 | # | Item | Status | Notes |
 |---|---|---|---|
-| 1 | Use the app icon in the menu bar and the warning | Done | [Pull request 1](https://github.com/DipenPanchasara/xcsweep/pull/1) |
-| 2 | One check script for contributors: style, lint and tests | Done | [Pull request 3](https://github.com/DipenPanchasara/xcsweep/pull/3) |
+| 1 | Use the app icon in the menu bar and the warning | Done | [Pull request 1](https://github.com/DipenPanchasara/buildbroom/pull/1) |
+| 2 | One check script for contributors: style, lint and tests | Done | [Pull request 3](https://github.com/DipenPanchasara/buildbroom/pull/3) |
 | 3 | Run summary and history | In review | Terminal and menu bar app |
-| 4 | Rename to a cross-platform name | Blocked | Waiting for the name to be chosen |
+| 4 | Rename to a cross-platform name | In review | BuildBroom |
 | 5 | Show the app icon on notifications | Planned | They show the Script Editor icon today |
 | 6 | Android support | Planned | Starts after the rename |
 | 7 | Flutter support | Planned | Starts when Android works |
@@ -31,4 +31,4 @@ A platform counts as working when its cleanup lists before it deletes, has tests
 - Safety fixes: shared branches, new worktrees, ignored files, recent simulators and build folders, settings typos, reported failures, preview before Run Now.
 - Branches are deleted only when picked, with GitHub sign-in from the app.
 - Custom DerivedData, more device symbol folders and several Xcode copies.
-- Renamed to XcSweep and published with the MIT licence, README and tests on GitHub.
+- Named XcSweep and published with the MIT licence, README and tests on GitHub.
