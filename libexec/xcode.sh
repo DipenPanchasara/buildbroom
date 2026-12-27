@@ -75,6 +75,8 @@ SPM_CACHE="$CACHES_DIR/org.swift.swiftpm"
 SIM_DEVICES="$DEV_DIR/CoreSimulator/Devices"
 
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
+# shellcheck source=libexec/history.sh
+source "$(dirname "${BASH_SOURCE[0]}")/history.sh"
 NOW="$(date +%s)"
 ARGS="$*"
 MODE=""
@@ -468,6 +470,7 @@ execute_item() {
     fi
     if [ $rc -eq 0 ]; then
         log "action=DELETE kind=$kind status=ok item=$n size_kb=$size name=\"$label\" target=\"$target\""
+        history_record "${XS_SESSION:-$RUN_ID}" "$kind" "$size" "$label"
         echo "  removed $(human "$size")  $label"
         N_DONE=$((N_DONE + 1)); DONE_KB=$((DONE_KB + size))
     else

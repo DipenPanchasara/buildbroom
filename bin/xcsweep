@@ -15,6 +15,7 @@
 #   branches [options]   clean branches whose pull request is merged (run inside a repository)
 #   xcode [options]      clean Xcode leftovers
 #   preview              show the full-screen warning for 5 seconds
+#   history [number]     what past runs removed, and how much
 #   logs                 open the log folder
 #   uninstall            stop the schedule and remove everything XcSweep installed
 #   version | help
@@ -52,6 +53,7 @@ case "$command" in
     worktrees) exec bash "$LIBEXEC/worktrees.sh" "$@" ;;
     branches) exec bash "$LIBEXEC/branches.sh" "$@" ;;
     xcode) exec bash "$LIBEXEC/xcode.sh" "$@" ;;
+    history) exec bash "$LIBEXEC/history.sh" "$@" ;;
     pause) touch "$PAUSE_FILE" && echo "⏸  Paused. Nothing runs on schedule until you run: xcsweep resume" ;;
     resume) rm -f "$PAUSE_FILE" && echo "▶️  Resumed. The next run follows the schedule." ;;
     preview) exec osascript -l JavaScript "$LIBEXEC/warning.js" 5 "Preview: this is what you see before Xcode closes." ;;

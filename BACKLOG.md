@@ -8,11 +8,12 @@ Updated after each piece of work. Status: **Done**, **In review** (in an open pu
 |---|---|---|---|
 | 1 | Use the app icon in the menu bar and the warning | Done | [Pull request 1](https://github.com/DipenPanchasara/xcsweep/pull/1) |
 | 2 | One check script for contributors: style, lint and tests | Done | [Pull request 3](https://github.com/DipenPanchasara/xcsweep/pull/3) |
-| 3 | Rename to a cross-platform name | Blocked | Waiting for the name to be chosen |
-| 4 | Show the app icon on notifications | Planned | They show the Script Editor icon today |
-| 5 | Android support | Planned | Starts after the rename |
-| 6 | Flutter support | Planned | Starts when Android works |
-| 7 | React Native support | Planned | Starts when Flutter works |
+| 3 | Run summary and history | In review | Terminal and menu bar app |
+| 4 | Rename to a cross-platform name | Blocked | Waiting for the name to be chosen |
+| 5 | Show the app icon on notifications | Planned | They show the Script Editor icon today |
+| 6 | Android support | Planned | Starts after the rename |
+| 7 | Flutter support | Planned | Starts when Android works |
+| 8 | React Native support | Planned | Starts when Flutter works |
 
 A platform counts as working when its cleanup lists before it deletes, has tests for what it keeps, and has been tried on a real project.
 

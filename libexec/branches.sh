@@ -59,6 +59,8 @@ LOG_FILE="$LOG_DIR/branch-cleanup.log"
 PR_TABLE="${XS_PR_TSV:-}"
 
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
+# shellcheck source=libexec/history.sh
+source "$(dirname "${BASH_SOURCE[0]}")/history.sh"
 ARGS="$*"
 MODE=""
 SELECTED=","
@@ -366,6 +368,7 @@ execute_item() {
     fi
     if [ $rc -eq 0 ]; then
         log "action=DELETE kind=$scope-branch status=ok item=$n branch=\"$name\" sha=$sha pr=$pr restore=\"git branch $name $sha\""
+        history_record "${XS_SESSION:-$RUN_ID}" "$scope-branch" 0 "$name $(echo "$sha" | cut -c1-7)"
         echo "  removed $scope  $name  ($(echo "$sha" | cut -c1-7))"
         N_DONE=$((N_DONE + 1))
     else

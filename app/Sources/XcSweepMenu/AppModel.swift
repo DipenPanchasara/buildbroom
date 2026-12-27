@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
     @Published var branches: [BranchCandidate] = []
     @Published var branchNotes: [String] = []
     @Published var picked: Set<String> = []
+    @Published var history: [CleanupRun] = []
+    @Published var expandedRuns: Set<String> = []
 
     private let runner: CommandRunner
     private let locations: Locations
@@ -66,6 +68,18 @@ final class AppModel: ObservableObject {
             refresh()
             show(title: result.succeeded ? "Result" : "XcSweep finished with problems", result.output)
         }
+    }
+
+    // MARK: History
+
+    func loadHistory() {
+        history = CleanupRun.read(locations)
+        // The newest run starts open.
+        expandedRuns = Set(history.prefix(1).map(\.id))
+    }
+
+    func toggle(_ id: String) {
+        if expandedRuns.remove(id) == nil { expandedRuns.insert(id) }
     }
 
     // MARK: Branches

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Each run ends with a summary of what it removed, and `xcsweep history` and **History…** list past runs.
+
 ## 0.1.0
 
 First public version.

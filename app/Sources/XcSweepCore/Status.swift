@@ -20,6 +20,7 @@ public struct Locations {
     public var configFile: URL { supportDirectory.appendingPathComponent("cleanup.conf") }
     public var pauseFile: URL { supportDirectory.appendingPathComponent("paused") }
     public var stateFile: URL { logDirectory.appendingPathComponent("scheduled-cleanup.state") }
+    public var historyFile: URL { logDirectory.appendingPathComponent("history.tsv") }
     public var command: URL { supportDirectory.appendingPathComponent("bin/xcsweep") }
 }
 
