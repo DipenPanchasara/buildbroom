@@ -1,7 +1,7 @@
 import Foundation
 
 /// The settings in `cleanup.conf`. The file is plain `KEY=value` lines; this type reads and writes the same keys
-/// as `xcsweep setup`, so the menu bar app and the terminal always agree.
+/// as `buildbroom setup`, so the menu bar app and the terminal always agree.
 public struct CleanerSettings: Equatable {
     public enum Frequency: String, CaseIterable, Identifiable {
         case daily, weekly, monthly
@@ -19,7 +19,7 @@ public struct CleanerSettings: Equatable {
         case fullscreen, notification, none
         public var id: String { rawValue }
     }
-    /// The steps of the Xcode cleanup, named as `xcsweep xcode` names them.
+    /// The steps of the Xcode cleanup, named as `buildbroom xcode` names them.
     public enum XcodeStep: String, CaseIterable, Identifiable {
         case simulators
         case derivedData = "derived-data"

@@ -1,21 +1,21 @@
 #!/bin/bash
 
-# What XcSweep removed, run by run.
+# What BuildBroom removed, run by run.
 #
 # Usage:
-#   xcsweep history              # past runs, newest first, and the total
-#   xcsweep history 1            # every item removed by run 1 (the newest)
-#   xcsweep history --limit 50   # show more runs (default 20)
+#   buildbroom history              # past runs, newest first, and the total
+#   buildbroom history 1            # every item removed by run 1 (the newest)
+#   buildbroom history --limit 50   # show more runs (default 20)
 #
 # Sizes are the sizes of the removed items, measured before removal. macOS may
 # report a different change in free space.
 #
-# Record: ~/Library/Logs/XcSweep/history.tsv
+# Record: ~/Library/Logs/BuildBroom/history.tsv
 
 # The cleanup scripts load this file to write the record. Columns, tab separated:
 #   time, run id, kind, size in KB, name
 # kind is "run" (name: scheduled or now), "problem" (name: what failed) or what was removed.
-history_file() { echo "${XS_CLEANUP_LOG_DIR:-$HOME/Library/Logs/XcSweep}/history.tsv"; }
+history_file() { echo "${BB_CLEANUP_LOG_DIR:-$HOME/Library/Logs/BuildBroom}/history.tsv"; }
 
 history_record() { # run id, kind, size_kb, name
     printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" "${3:-0}" "$(printf '%s' "$4" | tr '\t\n' '  ')" \

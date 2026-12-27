@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where XcSweep keeps its files. Everything can be pointed elsewhere, so tests never touch the real ones.
+/// Where BuildBroom keeps its files. Everything can be pointed elsewhere, so tests never touch the real ones.
 public struct Locations {
     public var supportDirectory: URL
     public var logDirectory: URL
@@ -13,15 +13,15 @@ public struct Locations {
     public static var standard: Locations {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return Locations(
-            supportDirectory: home.appendingPathComponent("Library/Application Support/XcSweep"),
-            logDirectory: home.appendingPathComponent("Library/Logs/XcSweep"))
+            supportDirectory: home.appendingPathComponent("Library/Application Support/BuildBroom"),
+            logDirectory: home.appendingPathComponent("Library/Logs/BuildBroom"))
     }
 
     public var configFile: URL { supportDirectory.appendingPathComponent("cleanup.conf") }
     public var pauseFile: URL { supportDirectory.appendingPathComponent("paused") }
     public var stateFile: URL { logDirectory.appendingPathComponent("scheduled-cleanup.state") }
     public var historyFile: URL { logDirectory.appendingPathComponent("history.tsv") }
-    public var command: URL { supportDirectory.appendingPathComponent("bin/xcsweep") }
+    public var command: URL { supportDirectory.appendingPathComponent("bin/buildbroom") }
 }
 
 /// What the menu shows: whether it is set up, paused or waiting, and how the last run went.

@@ -1,4 +1,4 @@
-// Draws the XcSweep icon: a broom sweeping up a few blocks. Usage: swift tools/make_icon.swift <folder.iconset> <preview.png>
+// Draws the BuildBroom icon: a broom sweeping up a few blocks. Usage: swift tools/make_icon.swift <folder.iconset> <preview.png>
 import AppKit
 
 func draw(_ size: Int) -> Data {

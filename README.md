@@ -1,9 +1,10 @@
-<p align="center"><img src="docs/icon.png" width="128" alt="XcSweep icon"></p>
+<p align="center"><img src="docs/icon.png" width="128" alt="BuildBroom icon"></p>
 
-<h1 align="center">XcSweep</h1>
-<p align="center"><b>Disk cleanup for iOS developers using Xcode</b></p>
+<h1 align="center">BuildBroom</h1>
+<p align="center"><b>Disk cleanup for app developers on a Mac</b></p>
+<p align="center">iOS and Xcode today. Android, Flutter and React Native are planned.</p>
 
-XcSweep removes what piles up on a developer Mac: old DerivedData, unused simulators, old device symbols, package caches and merged git worktrees. It lists merged branches so you can pick which to delete. It runs on your schedule, from the menu bar or the Terminal.
+BuildBroom removes what piles up on a developer Mac: old DerivedData, unused simulators, old device symbols, package caches and merged git worktrees. It lists merged branches so you can pick which to delete. It runs on your schedule, from the menu bar or the Terminal.
 
 ![What a run would remove](docs/screenshots/preview.png)
 
@@ -27,7 +28,7 @@ XcSweep removes what piles up on a developer Mac: old DerivedData, unused simula
 
 ## The rules
 
-Read these before you install. XcSweep deletes files **permanently**: they do not go to the Trash.
+Read these before you install. BuildBroom deletes files **permanently**: they do not go to the Trash.
 
 ### What is removed
 
@@ -53,31 +54,31 @@ A worktree is removed only when its branch is in the main branch, a commit was m
 
 ### When it asks
 
-- **Run Now** and `xcsweep run --now` show the list and ask first.
+- **Run Now** and `buildbroom run --now` show the list and ask first.
 - **Scheduled runs do not ask.** Turning a step on in the settings is your permission. Turn off the steps you want to decide yourself, or **Pause Schedule**.
-- `xcsweep xcode` and `xcsweep worktrees` ask in a terminal. Adding `--apply --yes` skips the question.
+- `buildbroom xcode` and `buildbroom worktrees` ask in a terminal. Adding `--apply --yes` skips the question.
 - Branches are never deleted without being picked.
 
 ### Other promises
 
 - A setting that cannot be understood skips its step and says so.
 - A failed step is reported as "finished with problems".
-- XcSweep never asks for or stores a password or token.
+- BuildBroom never asks for or stores a password or token.
 
 ## Install
 
 Needs macOS with Apple's command line tools. There is no ready-made download: the installer builds the app on your Mac.
 
 ```bash
-git clone https://github.com/DipenPanchasara/xcsweep.git && cd xcsweep && ./install.sh
+git clone https://github.com/DipenPanchasara/buildbroom.git && cd buildbroom && ./install.sh
 ```
 
-The installer checks your Mac, asks what to clean and when, and adds a menu bar icon. Use `./install.sh --no-app` for the command line only. To remove everything, run `xcsweep uninstall`.
+The installer checks your Mac, asks what to clean and when, and adds a menu bar icon. Use `./install.sh --no-app` for the command line only. To remove everything, run `buildbroom uninstall`.
 
 Check what would be removed before the first scheduled run:
 
 ```bash
-xcsweep run --dry-run
+buildbroom run --dry-run
 ```
 
 ## Menu bar
@@ -101,15 +102,15 @@ The menu bar shows the same broom as the app icon. From left: ready, paused, wai
 
 | Command | What it does |
 |---|---|
-| `xcsweep setup` / `configure` | Install the schedule, or change it |
-| `xcsweep check` / `status` | What is ready, and what is installed |
-| `xcsweep run --dry-run` / `--now` | List only, or list, ask and clean |
-| `xcsweep pause` / `resume` | Stop and restart the schedule |
-| `xcsweep worktrees`, `branches`, `xcode` | One cleanup on its own (`--help` for options) |
-| `xcsweep history` | What past runs removed and how much. `xcsweep history 1` lists the newest run |
-| `xcsweep logs` / `uninstall` | Open the logs, or remove XcSweep |
+| `buildbroom setup` / `configure` | Install the schedule, or change it |
+| `buildbroom check` / `status` | What is ready, and what is installed |
+| `buildbroom run --dry-run` / `--now` | List only, or list, ask and clean |
+| `buildbroom pause` / `resume` | Stop and restart the schedule |
+| `buildbroom worktrees`, `branches`, `xcode` | One cleanup on its own (`--help` for options) |
+| `buildbroom history` | What past runs removed and how much. `buildbroom history 1` lists the newest run |
+| `buildbroom logs` / `uninstall` | Open the logs, or remove BuildBroom |
 
-`xcsweep setup --help` lists every setting. Settings are in `~/Library/Application Support/XcSweep/cleanup.conf`, one `KEY=value` per line, read as text and never run.
+`buildbroom setup --help` lists every setting. Settings are in `~/Library/Application Support/BuildBroom/cleanup.conf`, one `KEY=value` per line, read as text and never run.
 
 ## When does it close Xcode?
 
@@ -134,10 +135,10 @@ Please open an issue if something is wrong on your setup.
 
 - **Notifications** from scripts appear under *Script Editor* in System Settings > Notifications.
 - **Automation** permission is needed to ask Xcode to quit.
-- **Background items:** keep XcSweep allowed in System Settings > General > Login Items & Extensions.
+- **Background items:** keep BuildBroom allowed in System Settings > General > Login Items & Extensions.
 
 ## Licence
 
 [MIT](LICENSE). Provided without warranty: check the preview before you rely on it. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Xcode, macOS, iOS, watchOS, tvOS and visionOS are trademarks of Apple Inc. XcSweep is not affiliated with Apple.
+Xcode, macOS, iOS, watchOS, tvOS and visionOS are trademarks of Apple Inc. BuildBroom is not affiliated with Apple.

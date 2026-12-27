@@ -6,12 +6,12 @@
 # Every planned, kept, declined and deleted branch is written to its own log file.
 #
 # Usage:
-#   xcsweep branches                  # in a terminal: list, choose, confirm
-#   xcsweep branches --dry-run        # list only, delete nothing
-#   xcsweep branches --local          # local branches only
-#   xcsweep branches --remote         # remote branches only
-#   xcsweep branches --keep "release/1.0"   # protect one more branch name
-#   xcsweep branches --history        # show the log path and its last lines
+#   buildbroom branches                  # in a terminal: list, choose, confirm
+#   buildbroom branches --dry-run        # list only, delete nothing
+#   buildbroom branches --local          # local branches only
+#   buildbroom branches --remote         # remote branches only
+#   buildbroom branches --keep "release/1.0"   # protect one more branch name
+#   buildbroom branches --history        # show the log path and its last lines
 #
 # A branch is deleted only when you pick it. --apply and --yes never delete the whole list
 # on their own, and without a terminal the script only lists.
@@ -35,7 +35,7 @@
 #
 # Needs the GitHub CLI (gh) signed in, to read the pull request states.
 #
-# Log: ~/Library/Logs/XcSweep/branch-cleanup.log (one line per operation).
+# Log: ~/Library/Logs/BuildBroom/branch-cleanup.log (one line per operation).
 
 set -uo pipefail
 
@@ -54,9 +54,9 @@ DO_REMOTE=false
 KEEP_NAMES=(main master develop development trunk staging stage production prod release "release/*" "releases/*" gh-pages)
 
 # The log folder and the pull request table can be replaced for the script's own tests.
-LOG_DIR="${XS_CLEANUP_LOG_DIR:-$HOME/Library/Logs/XcSweep}"
+LOG_DIR="${BB_CLEANUP_LOG_DIR:-$HOME/Library/Logs/BuildBroom}"
 LOG_FILE="$LOG_DIR/branch-cleanup.log"
-PR_TABLE="${XS_PR_TSV:-}"
+PR_TABLE="${BB_PR_TSV:-}"
 
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 # shellcheck source=libexec/history.sh
@@ -368,7 +368,7 @@ execute_item() {
     fi
     if [ $rc -eq 0 ]; then
         log "action=DELETE kind=$scope-branch status=ok item=$n branch=\"$name\" sha=$sha pr=$pr restore=\"git branch $name $sha\""
-        history_record "${XS_SESSION:-$RUN_ID}" "$scope-branch" 0 "$name $(echo "$sha" | cut -c1-7)"
+        history_record "${BB_SESSION:-$RUN_ID}" "$scope-branch" 0 "$name $(echo "$sha" | cut -c1-7)"
         echo "  removed $scope  $name  ($(echo "$sha" | cut -c1-7))"
         N_DONE=$((N_DONE + 1))
     else
@@ -392,7 +392,7 @@ execute_selected() {
 # --- Run ------------------------------------------------------------------------
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "🌿 XcSweep Branch Cleanup ($MODE)"
+echo "🌿 BuildBroom Branch Cleanup ($MODE)"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "Log: $LOG_FILE"
 
@@ -440,7 +440,7 @@ echo "Found $N_PLAN branches."
 case "$MODE" in
     dry-run)
         log "action=RUN status=finished items=0 failed=0 planned=$N_PLAN"
-        echo "ℹ️  Nothing was deleted. Run xcsweep branches in a terminal to choose."
+        echo "ℹ️  Nothing was deleted. Run buildbroom branches in a terminal to choose."
         echo "Log: $LOG_FILE"
         exit 0 ;;
     picked)

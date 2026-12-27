@@ -1,8 +1,8 @@
 import AppKit
-import XcSweepCore
+import BuildBroomCore
 import SwiftUI
 
-/// Every setting that `xcsweep setup` asks, in one window.
+/// Every setting that `buildbroom setup` asks, in one window.
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     private let weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]

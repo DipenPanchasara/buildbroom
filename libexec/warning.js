@@ -26,14 +26,14 @@ function run(argv) {
     var labels = [];
 
     ObjC.registerSubclass({
-        name: 'XSChoiceHandler',
+        name: 'BBChoiceHandler',
         methods: {
             'startNow:': { types: ['void', ['id']], implementation: function () { $.exit(0); } },
             'postpone:': { types: ['void', ['id']], implementation: function () { $.exit(10); } },
             'skip:':     { types: ['void', ['id']], implementation: function () { $.exit(11); } }
         }
     });
-    var handler = $.XSChoiceHandler.alloc.init;
+    var handler = $.BBChoiceHandler.alloc.init;
 
     function label(string, size, bold, alpha, width) {
         var field = $.NSTextField.wrappingLabelWithString($(string));
@@ -82,7 +82,7 @@ function run(argv) {
         var view = win.contentView;
         view.setWantsLayer(true);
 
-        var iconPath = ObjC.unwrap($.NSHomeDirectory()) + '/Applications/XcSweep.app/Contents/Resources/AppIcon.icns';
+        var iconPath = ObjC.unwrap($.NSHomeDirectory()) + '/Applications/BuildBroom.app/Contents/Resources/AppIcon.icns';
         var icon = $.NSImage.alloc.initWithContentsOfFile($(iconPath));
         if (!icon.isNil()) {
             icon.setSize($.NSMakeSize(96, 96));
@@ -90,7 +90,7 @@ function run(argv) {
             iconView.setTranslatesAutoresizingMaskIntoConstraints(false);
             place(view, iconView, 0, -200, 96);
         }
-        var title = label('XcSweep', 48, true, 1, width);
+        var title = label('BuildBroom', 48, true, 1, width);
         var message = label(detail, 20, false, 0.85, width);
         var clockLabel = label(clock(remaining), 72, true, 1, width);
         labels.push(clockLabel);

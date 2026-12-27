@@ -1,8 +1,8 @@
 #!/bin/bash
 
-# xcsweep: scheduled cleanup for developer Macs.
+# buildbroom: scheduled cleanup for developer Macs.
 #
-# Usage: xcsweep <command> [options]
+# Usage: buildbroom <command> [options]
 #
 #   setup [options]      check this Mac, ask what you want, and install the schedule
 #   configure            change the settings of an installed schedule
@@ -17,10 +17,10 @@
 #   preview              show the full-screen warning for 5 seconds
 #   history [number]     what past runs removed, and how much
 #   logs                 open the log folder
-#   uninstall            stop the schedule and remove everything XcSweep installed
+#   uninstall            stop the schedule and remove everything BuildBroom installed
 #   version | help
 #
-# "xcsweep <command> --help" shows the options of that command.
+# "buildbroom <command> --help" shows the options of that command.
 
 set -uo pipefail
 
@@ -35,8 +35,8 @@ while [ -L "$SOURCE" ]; do
 done
 ROOT="$(cd "$(dirname "$SOURCE")/.." && pwd)"
 LIBEXEC="$ROOT/libexec"
-LOG_DIR="${XS_CLEANUP_LOG_DIR:-$HOME/Library/Logs/XcSweep}"
-PAUSE_FILE="${XS_PAUSE_FILE:-$ROOT/paused}"
+LOG_DIR="${BB_CLEANUP_LOG_DIR:-$HOME/Library/Logs/BuildBroom}"
+PAUSE_FILE="${BB_PAUSE_FILE:-$ROOT/paused}"
 
 usage() { awk 'NR >= 3 && /^#/ { sub(/^# ?/, ""); print; next } NR >= 3 { exit }' "$SOURCE"; }
 
@@ -54,11 +54,11 @@ case "$command" in
     branches) exec bash "$LIBEXEC/branches.sh" "$@" ;;
     xcode) exec bash "$LIBEXEC/xcode.sh" "$@" ;;
     history) exec bash "$LIBEXEC/history.sh" "$@" ;;
-    pause) touch "$PAUSE_FILE" && echo "⏸  Paused. Nothing runs on schedule until you run: xcsweep resume" ;;
+    pause) touch "$PAUSE_FILE" && echo "⏸  Paused. Nothing runs on schedule until you run: buildbroom resume" ;;
     resume) rm -f "$PAUSE_FILE" && echo "▶️  Resumed. The next run follows the schedule." ;;
     preview) exec osascript -l JavaScript "$LIBEXEC/warning.js" 5 "Preview: this is what you see before Xcode closes." ;;
     logs) mkdir -p "$LOG_DIR" && exec open "$LOG_DIR" ;;
-    version|--version|-v) echo "xcsweep $VERSION" ;;
+    version|--version|-v) echo "buildbroom $VERSION" ;;
     help|--help|-h) usage ;;
     *) echo "Unknown command: $command"; echo; usage; exit 1 ;;
 esac

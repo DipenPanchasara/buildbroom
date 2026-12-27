@@ -1,6 +1,6 @@
 import Foundation
 
-/// A branch whose pull request is merged, as `xcsweep branches --list` prints it.
+/// A branch whose pull request is merged, as `buildbroom branches --list` prints it.
 public struct BranchCandidate: Equatable, Hashable, Identifiable {
     public enum Scope: String { case local, remote }
 
@@ -12,7 +12,7 @@ public struct BranchCandidate: Equatable, Hashable, Identifiable {
     public var ageDays: String
 
     public var id: String { "\(repository) \(pick)" }
-    /// What `xcsweep branches --pick` takes. Git does not allow ":" in a branch name.
+    /// What `buildbroom branches --pick` takes. Git does not allow ":" in a branch name.
     public var pick: String { "\(scope.rawValue):\(name):\(sha)" }
 
     /// Splits what the command printed into branches and other lines (warnings and errors).
@@ -33,7 +33,7 @@ public struct BranchCandidate: Equatable, Hashable, Identifiable {
 }
 
 extension CleanerSettings {
-    /// The options every `xcsweep branches` call takes from the settings.
+    /// The options every `buildbroom branches` call takes from the settings.
     private var branchOptions: [String] {
         var out: [String] = []
         if branchScope == .local { out.append("--local") }

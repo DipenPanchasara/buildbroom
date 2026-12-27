@@ -1,5 +1,5 @@
 import AppKit
-import XcSweepCore
+import BuildBroomCore
 import SwiftUI
 
 struct MenuContent: View {
@@ -35,7 +35,7 @@ struct MenuContent: View {
         Button("Check Setup…") { Task { await model.check(); bringToFront("output") } }
         Button("Open Logs") { model.openLogs() }
         Divider()
-        Button("Quit XcSweep") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+        Button("Quit BuildBroom") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
     }
 
     private func bringToFront(_ id: String) {
@@ -77,7 +77,7 @@ struct OutputView: View {
     }
 }
 
-struct XcSweepApp: App {
+struct BuildBroomApp: App {
     @StateObject private var model = AppModel()
     @Environment(\.openWindow) private var openWindow
 
@@ -87,11 +87,11 @@ struct XcSweepApp: App {
         } label: {
             Image(nsImage: MenuBarIcon.image(for: model.status.phase))
         }
-        Window("XcSweep Settings", id: "settings") { SettingsView(model: model) }
+        Window("BuildBroom Settings", id: "settings") { SettingsView(model: model) }
             .windowResizability(.contentSize)
-        Window("XcSweep", id: "output") { OutputView(model: model) }
-        Window("XcSweep Branches", id: "branches") { BranchReviewView(model: model) }
-        Window("XcSweep History", id: "history") { HistoryView(model: model) }
+        Window("BuildBroom", id: "output") { OutputView(model: model) }
+        Window("BuildBroom Branches", id: "branches") { BranchReviewView(model: model) }
+        Window("BuildBroom History", id: "history") { HistoryView(model: model) }
     }
 
     init() {}
@@ -120,13 +120,13 @@ enum Main {
             renderBranches(to: CommandLine.arguments[index + 1])
             return
         }
-        // `XcSweep --render-settings out.png` draws the settings window to a picture and quits, to check the layout.
+        // `BuildBroom --render-settings out.png` draws the settings window to a picture and quits, to check the layout.
         let arguments = CommandLine.arguments
         if let index = arguments.firstIndex(of: "--render-settings"), index + 1 < arguments.count {
             renderSettings(to: arguments[index + 1])
             return
         }
-        XcSweepApp.main()
+        BuildBroomApp.main()
     }
 
     @MainActor

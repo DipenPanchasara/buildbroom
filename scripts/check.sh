@@ -59,8 +59,8 @@ check_swift() {
 check_tests() {
     local logs name pids="" names="" bad=false i=1
     logs="$(mktemp -d)"
-    for name in $(sed -n 's/^class \([A-Za-z]*\)(unittest.TestCase).*/\1/p' tests/test_xcsweep.py); do
-        (cd tests && python3 -B -m unittest "test_xcsweep.$name") > "$logs/$name" 2>&1 &
+    for name in $(sed -n 's/^class \([A-Za-z]*\)(unittest.TestCase).*/\1/p' tests/test_buildbroom.py); do
+        (cd tests && python3 -B -m unittest "test_buildbroom.$name") > "$logs/$name" 2>&1 &
         pids="$pids $!"; names="$names $name"
     done
     for name in $pids; do
