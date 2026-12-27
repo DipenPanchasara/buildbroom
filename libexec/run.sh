@@ -7,7 +7,8 @@
 # Order: merged worktrees, merged branches, then Xcode leftovers (with --all).
 #
 # Usage:
-#   maccleaner run --now          # run now, as if the scheduled time had come
+#   maccleaner run --now          # show what would go, ask, then run
+#   maccleaner run --now --yes    # run without asking (the menu bar app, after its own preview)
 #   maccleaner run --dry-run      # list what would go; delete and close nothing
 #   maccleaner run --scheduled    # what the scheduled launchd job runs
 #   maccleaner run --retry        # what the 30 minute launchd job runs (does nothing unless a run is waiting)
@@ -47,7 +48,7 @@
 set -uo pipefail
 
 # ioreg lives in /usr/sbin, which a minimal PATH may not list.
-PATH="$PATH:/usr/sbin:/sbin"
+PATH="$PATH:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:$HOME/.local/bin:$HOME/.nix-profile/bin:/run/current-system/sw/bin"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="${MC_SCRIPTS_DIR:-$SCRIPT_DIR}"
@@ -74,12 +75,17 @@ REPO=""
 ACTION=""
 NOTIFY=true
 DRY_RUN=false
+ASSUME_YES=false
+FORCE_ASK=false
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 
 usage() { awk 'NR >= 3 && /^#/ { sub(/^# ?/, ""); print; next } NR >= 3 { exit }' "${BASH_SOURCE[0]}"; }
 
+ARGS=("$@")
 while [[ $# -gt 0 ]]; do
     case $1 in
+        --yes|-y) ASSUME_YES=true; shift ;;
+        --ask) FORCE_ASK=true; shift ;;
         --now) ACTION="now"; shift ;;
         --scheduled) ACTION="scheduled"; shift ;;
         --retry) ACTION="retry"; shift ;;
@@ -99,32 +105,43 @@ if [ -z "$ACTION" ]; then usage; exit 1; fi
 # One KEY=value line each. The file is read as text, never run as a script.
 cfg() {
     local v
-    v="$(sed -n "s/^$1=//p" "$CONFIG_FILE" 2>/dev/null | tail -n 1)"
+    v="$(tr -d '\r' < "$CONFIG_FILE" 2>/dev/null | sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" | tail -n 1 | sed 's/[[:space:]]*$//')"
     v="${v%\"}"; v="${v#\"}"
     echo "${v:-$2}"
 }
+lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 number_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
 
 IDLE_THRESHOLD="${MC_IDLE_THRESHOLD:-$(( $(number_or "$(cfg IDLE_MINUTES 10)" 10) * 60 ))}"
 WARN_SECONDS="${MC_WARN_SECONDS:-$(number_or "$(cfg WARN_SECONDS 120)" 120)}"
 GIVE_UP_HOURS="${MC_GIVE_UP_HOURS:-$(number_or "$(cfg GIVE_UP_HOURS 24)" 24)}"
 RETRY_MINUTES="${MC_RETRY_MINUTES:-$(number_or "$(cfg RETRY_MINUTES 30)" 30)}"
-TASKS="$(cfg TASKS worktrees,branches,xcode)"
-BRANCH_SCOPE="$(cfg BRANCH_SCOPE both)"
+TASKS="$(lower "$(cfg TASKS worktrees,branches,xcode)" | tr -d ' ')"
+BRANCH_SCOPE="$(lower "$(cfg BRANCH_SCOPE both)")"
 KEEP_BRANCHES="$(cfg KEEP_BRANCHES "")"
 KEEP_WORKTREES="$(cfg KEEP_WORKTREES "")"
-XCODE_STEPS="$(cfg XCODE_STEPS all)"
-XCODE_DAYS="$(number_or "$(cfg XCODE_DAYS 30)" 30)"
+XCODE_STEPS="$(lower "$(cfg XCODE_STEPS all)" | tr -d ' ')"
+XCODE_DAYS="$(cfg XCODE_DAYS 30)"
 KEEP_SIMULATORS="$(cfg KEEP_SIMULATORS "")"
-CLOSE_XCODE="$(cfg CLOSE_XCODE yes)"
-WARNING="$(cfg WARNING fullscreen)"
-[ "$(cfg NOTIFY yes)" = "no" ] && NOTIFY=false
+CLOSE_XCODE="$(lower "$(cfg CLOSE_XCODE yes)")"
+WARNING="$(lower "$(cfg WARNING fullscreen)")"
+[ "$(lower "$(cfg NOTIFY yes)")" = "no" ] && NOTIFY=false
 [ -n "$REPO" ] || REPO="$(cfg REPO "")"
 
 has_task() { case ",$TASKS," in *",$1,"*) return 0 ;; esac; return 1; }
-# Only known step names reach the Xcode script.
-case "$XCODE_STEPS" in *[!a-z,-]*) XCODE_STEPS="all" ;; esac
-case "$BRANCH_SCOPE" in local|remote|both) ;; *) BRANCH_SCOPE="both" ;; esac
+# A setting that cannot be understood never widens what is removed: that step is left out and reported.
+INVALID=""
+invalid() { INVALID="$INVALID $1."; TASKS="$(printf '%s' ",$TASKS," | sed "s/,$2,/,/; s/^,//; s/,$//")"; }
+case "$BRANCH_SCOPE" in local|remote|both) ;; *) invalid "BRANCH_SCOPE=$BRANCH_SCOPE is not local, remote or both" branches ;; esac
+case "$XCODE_STEPS" in
+    all|default) ;;
+    *) for step in ${XCODE_STEPS//,/ }; do
+           case "$step" in simulators|derived-data|device-support|spm-cache|compiler-caches) ;;
+           *) invalid "XCODE_STEPS has an unknown step" xcode; break ;; esac
+       done ;;
+esac
+case "$XCODE_DAYS" in ''|*[!0-9]*) invalid "XCODE_DAYS is not a number" xcode; XCODE_DAYS=30 ;; esac
+[ "$CLOSE_XCODE" = "yes" ] || CLOSE_XCODE=no
 case "$WARNING" in fullscreen|notification|none) ;; *) WARNING="fullscreen" ;; esac
 mkdir -p "$LOG_DIR" && touch "$LOG_FILE" || { echo "❌ Cannot write the log: $LOG_FILE"; exit 1; }
 
@@ -149,6 +166,17 @@ fi
 # Running by hand (--now, --dry-run) still works.
 if [ -f "$PAUSE_FILE" ] && { [ "$ACTION" = "scheduled" ] || [ "$ACTION" = "retry" ]; }; then
     log "skipped reason=paused"; exit 0
+fi
+
+# Running by hand: show what would be removed and ask first.
+if [ "$ACTION" = "now" ] && [ "$DRY_RUN" != true ] && [ "$ASSUME_YES" != true ]; then
+    if [ ! -t 0 ] && [ "$FORCE_ASK" != true ]; then
+        echo "❌ Running by hand needs a terminal to ask first. Add --yes to skip the question."; exit 1
+    fi
+    bash "${BASH_SOURCE[0]}" ${ARGS[@]+"${ARGS[@]}"} --dry-run
+    printf '\nRemove what is listed above? Branches are not deleted. [y/N] > '
+    answer=""; read -r answer || answer=""
+    case "$answer" in y|Y|yes|YES) ;; *) echo "Nothing was removed."; log "declined"; exit 0 ;; esac
 fi
 
 # --- Helpers --------------------------------------------------------------------
@@ -203,8 +231,14 @@ show_warning() {
 }
 
 quit_xcode() {
-    local i
-    if [ -n "$XCODE_QUIT_CMD" ]; then $XCODE_QUIT_CMD; else osascript -e 'tell application "Xcode" to quit' >/dev/null 2>&1; fi
+    local i app
+    if [ -n "$XCODE_QUIT_CMD" ]; then $XCODE_QUIT_CMD
+    else
+        # Ask every open copy by its path: Xcode-beta.app or Xcode_26.app is not called "Xcode".
+        /bin/ps -axo comm= | sed -n 's|^\(/.*\.app\)/Contents/MacOS/Xcode$|\1|p' | sort -u | while IFS= read -r app; do
+            osascript -e 'on run argv' -e 'tell application (item 1 of argv) to quit' -e 'end run' "$app" >/dev/null 2>&1 </dev/null
+        done
+    fi
     for i in $(seq 1 "$QUIT_WAIT"); do xcode_open || return 0; sleep 1; done
     return 1
 }
@@ -215,9 +249,18 @@ count_of() { printf '%s\n' "$1" | sed -n "s/.*Removed \([0-9][0-9]*\) $2.*/\1/p"
 run_script() {
     local name="$1"; shift
     local out
-    out="$(cd "${RUN_DIR:-$HOME}" && bash "$SCRIPTS/$name" "$@" 2>&1)"
-    log "script name=$name args=\"$*\" exit=$?"
+    local rc
+    out="$(cd "${RUN_DIR:-$HOME}" && bash "$SCRIPTS/$name" "$@" 2>&1)"; rc=$?
+    log "script name=$name args=\"$*\" exit=$rc"
     printf '%s\n' "$out"
+    return $rc
+}
+
+# Kept in the state file, so a run that waits for Xcode still reports it at the end.
+problem() {
+    local seen; seen="$(state_get problems)"
+    echo "⚠️  $1"; log "problem=\"$1\""
+    [ "$DRY_RUN" = true ] || state_set problems "${seen:+$seen; }$1"
 }
 
 # --- Steps ----------------------------------------------------------------------
@@ -231,10 +274,10 @@ notify_waiting() {
 }
 
 # Arguments for the three scripts, built from the settings.
-keep_args() { local names=() name; IFS=',' read -r -a names <<< "$1"; for name in ${names[@]+"${names[@]}"}; do [ -n "$name" ] && printf '%s\n' --keep "$name"; done; return 0; }
+keep_args() { local names=() name; IFS=',' read -r -a names <<< "$1"; for name in ${names[@]+"${names[@]}"}; do name="${name#"${name%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"; [ -n "$name" ] && printf '%s\n' --keep "$name"; done; return 0; }
 
 git_phase() {
-    local out mode=(--apply --yes) args=() line repos=() repo worktrees=0 branches=0 n
+    local out rc mode=(--apply --yes) args=() line repos=() repo worktrees=0 waiting=0 n
     [ "$DRY_RUN" = true ] && mode=(--dry-run)
     IFS=',' read -r -a repos <<< "$REPO"
     if [ -z "$REPO" ] && { has_task worktrees || has_task branches; }; then
@@ -243,26 +286,34 @@ git_phase() {
     fi
     for repo in ${repos[@]+"${repos[@]}"}; do
         [ -n "$repo" ] || continue
-        if [ ! -d "$repo" ]; then log "skipped repo=\"$repo\" reason=missing"; echo "⚠️  Repository not found: $repo"; continue; fi
+        if [ ! -d "$repo" ]; then problem "Repository not found: $repo"; continue; fi
         export RUN_DIR="$repo"
         if has_task worktrees; then
             args=("${mode[@]}")
             while IFS= read -r line; do [ -n "$line" ] && args+=("$line"); done < <(keep_args "$KEEP_WORKTREES")
-            out="$(run_script worktrees.sh "${args[@]}")"; echo "$out" | tail -n 4
+            out="$(run_script worktrees.sh "${args[@]}")"; rc=$?
+            [ "$DRY_RUN" = true ] && echo "$out" || echo "$out" | tail -n 4
+            [ $rc -eq 0 ] || problem "Worktree cleanup failed in ${repo##*/}"
             n="$(count_of "$out" worktrees)"; worktrees=$((worktrees + n))
         fi
         if has_task branches; then
-            args=("${mode[@]}")
+            # Branches are never deleted by a run: they are listed, and you pick.
+            args=(--dry-run)
             [ "$BRANCH_SCOPE" = "local" ] && args+=(--local)
             [ "$BRANCH_SCOPE" = "remote" ] && args+=(--remote)
             while IFS= read -r line; do [ -n "$line" ] && args+=("$line"); done < <(keep_args "$KEEP_BRANCHES")
-            out="$(run_script branches.sh "${args[@]}")"; echo "$out" | tail -n 4
-            n="$(count_of "$out" branches)"; branches=$((branches + n))
+            out="$(run_script branches.sh "${args[@]}")"; rc=$?; echo "$out"
+            n="$(printf '%s\n' "$out" | sed -n 's/^Found \([0-9][0-9]*\) branches.*/\1/p' | tail -n 1)"
+            waiting=$((waiting + ${n:-0}))
+            case "$rc:$out" in
+                *"Cannot read the remote"*|[1-9]*) problem "Branches could not be checked in ${repo##*/}" ;;
+            esac
+            [ "${n:-0}" -gt 0 ] && echo "To choose: cd \"$repo\" && maccleaner branches"
         fi
     done
     unset RUN_DIR
     has_task worktrees && state_set worktrees "$worktrees"
-    has_task branches && state_set branches "$branches"
+    has_task branches && state_set branches_waiting "$waiting"
     state_set git_done 1
 }
 
@@ -280,11 +331,11 @@ xcode_flags() {
 
 # Returns 0 when Xcode cleanup ran, 1 when it must wait, 2 when it was skipped for this run.
 xcode_phase() {
-    local reason code out flags=() line
+    local reason code out rc flags=() line
     has_task xcode || return 0
     while IFS= read -r line; do flags+=("$line"); done < <(xcode_flags)
     if [ "$DRY_RUN" = true ]; then
-        run_script xcode.sh "${flags[@]}" --dry-run | tail -n 6; return 0
+        run_script xcode.sh "${flags[@]}" --dry-run || problem "The Xcode list could not be made"; return 0
     fi
     reason="$(busy_reason)"
     if [ -n "$reason" ]; then
@@ -315,7 +366,8 @@ xcode_phase() {
         fi
         log "xcode closed"
     fi
-    out="$(run_script xcode.sh "${flags[@]}" --apply --yes)"; echo "$out" | tail -n 4
+    out="$(run_script xcode.sh "${flags[@]}" --apply --yes)"; rc=$?; echo "$out" | tail -n 4
+    [ $rc -eq 0 ] || problem "Xcode cleanup failed"
     state_set xcode "$(count_of "$out" items)"
     return 0
 }
@@ -325,11 +377,16 @@ finish() {
     after="$(free_kb)"; freed=$(( after - before )); [ "$freed" -lt 0 ] && freed=0
     local parts=""
     has_task worktrees && parts="$parts, $(state_get worktrees) worktrees"
-    has_task branches && parts="$parts, $(state_get branches) branches"
     has_task xcode && parts="$parts, $(state_get xcode) Xcode items"
-    notify "MacCleaner finished" "Removed ${parts#, }. Freed $(gb "$freed") GB, $(gb "$after") GB free."
-    state_set last_result "Removed ${parts#, }. Freed $(gb "$freed") GB."
-    state_set last_success "$(now)"
+    local removed="Removed ${parts#, }." extra="" waiting problems title="MacCleaner finished"
+    [ -n "$parts" ] || removed=""
+    waiting="$(state_get branches_waiting)"; problems="$(state_get problems)"
+    has_task branches && [ "${waiting:-0}" -gt 0 ] && extra=" $waiting branches wait for your choice."
+    [ -n "$problems" ] && { title="MacCleaner finished with problems"; extra="$extra $problems. See the log."; }
+    notify "$title" "$removed Freed $(gb "$freed") GB, $(gb "$after") GB free.$extra"
+    state_set last_result "$removed Freed $(gb "$freed") GB.$extra"
+    state_set last_run "$(now)"
+    [ -n "$problems" ] || state_set last_success "$(now)"
     state_clear pending_since; state_clear postponed_until; state_clear git_done; state_clear wait_notified
     log "finished freed_kb=$freed free_kb=$after"
 }
@@ -350,7 +407,8 @@ started="$(now)"
 case "$ACTION" in
     scheduled|now)
         if [ "$DRY_RUN" != true ]; then
-            state_set pending_since "$started"; state_clear postponed_until; state_clear git_done; state_clear wait_notified; state_clear xcode
+            state_set pending_since "$started"; state_clear postponed_until; state_clear git_done; state_clear wait_notified; state_clear xcode; state_clear problems; state_clear branches_waiting
+            [ -z "$INVALID" ] || problem "Skipped because of a setting:$INVALID"
             state_set free_before_kb "$(free_kb)"
             notify "MacCleaner started" "$(gb "$(free_kb)") GB free. Running: ${TASKS//,/, }."
         fi ;;
@@ -370,9 +428,9 @@ before="$(state_get free_before_kb)"; before="${before:-$(free_kb)}"
 log "started repos=\"$REPO\" dry_run=$DRY_RUN"
 [ "$(state_get git_done)" = "1" ] && [ "$DRY_RUN" != true ] || git_phase
 xcode_phase; result=$?
-if [ "$DRY_RUN" = true ]; then exit 0; fi
+if [ "$DRY_RUN" = true ]; then [ -z "$INVALID" ] || echo "⚠️  Skipped because of a setting:$INVALID"; exit 0; fi
 case $result in
-    0|2) finish "$before" ;;
+    0|2) finish "$before"; [ -z "$(state_get problems)" ] || exit 1 ;;
     *) log "waiting until=$(state_get postponed_until)" ;;
 esac
 exit 0

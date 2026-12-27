@@ -18,7 +18,9 @@
 #
 # A worktree is removed only when ALL of these are true:
 #   - its branch is already in main (nothing would be lost)
+#   - commits were made on it here (a worktree you only just created is kept)
 #   - it has no changes: no edited, staged or untracked files
+#   - it has no ignored files except build output and downloads (a .env is kept)
 #   - it is not locked
 #   - no running program has it as its working folder (for example an open session)
 #
@@ -90,6 +92,7 @@ fi
 
 HERE_DIR="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "❌ Run this inside a git repository."; exit 1; }
 cd "$HERE_DIR" || exit 1
+if ! git remote get-url "$REMOTE" >/dev/null 2>&1 && [ "$(git remote | wc -l | tr -d ' ')" = "1" ]; then REMOTE="$(git remote)"; fi
 # The first worktree git lists is always the main checkout.
 MAIN_DIR="$(git worktree list --porcelain | awk '/^worktree / { sub(/^worktree /, ""); print; exit }')"
 
@@ -108,8 +111,10 @@ log() {
 # --- Facts ----------------------------------------------------------------------
 
 find_base() {
-    local ref
-    for ref in "refs/remotes/$REMOTE/main" "refs/heads/main"; do
+    local ref default
+    # The remote's own default branch first, so repositories that use master (or another name) work.
+    default="$(git symbolic-ref -q "refs/remotes/$REMOTE/HEAD" 2>/dev/null)"
+    for ref in ${default:+"$default"} "refs/remotes/$REMOTE/main" "refs/remotes/$REMOTE/master" "refs/heads/main" "refs/heads/master"; do
         if git rev-parse --verify -q "$ref" >/dev/null; then BASE_REF="$ref"; return 0; fi
     done
     return 1
@@ -138,6 +143,22 @@ is_kept_name() {
     return 1
 }
 
+# A new branch is "in main" too, so require a commit made on it. No history means keep.
+has_own_commits() {
+    git reflog show --format=%gs "refs/heads/$1" 2>/dev/null | grep -E '^(commit|cherry-pick|revert|am)' >/dev/null
+}
+
+# The first ignored file that a build or a package manager would not recreate.
+precious_ignored() {
+    git -C "$1" status --porcelain --ignored 2>/dev/null | sed -n 's/^!! //p' | while IFS= read -r path; do
+        case "/${path%/}/" in
+            */node_modules/*|*/.build/*|*/build/*|*/DerivedData/*|*/Pods/*|*/.swiftpm/*|*/.gradle/*|*/target/*|*/dist/*) ;;
+            */.next/*|*/__pycache__/*|*.pyc/|*/.DS_Store/|*/xcuserdata/*) ;;
+            *) echo "$path"; break ;;
+        esac
+    done
+}
+
 add_plan() {
     local dir="$1" branch="$2" sha="$3"
     N_PLAN=$((N_PLAN + 1))
@@ -160,6 +181,10 @@ consider() {
     if [ "$dirty" != "0" ]; then
         log "action=KEEP kind=worktree reason=has-changes target=\"$dir\" branch=\"$branch\" files=$dirty"; return
     fi
+    if ! has_own_commits "$branch"; then log "action=KEEP kind=worktree reason=no-commits-of-its-own target=\"$dir\" branch=\"$branch\""; return; fi
+    local ignored
+    ignored="$(precious_ignored "$dir")"
+    if [ -n "$ignored" ]; then log "action=KEEP kind=worktree reason=has-ignored-files target=\"$dir\" branch=\"$branch\" first=\"$ignored\""; return; fi
     if is_busy "$dir"; then log "action=KEEP kind=worktree reason=in-use target=\"$dir\" branch=\"$branch\""; return; fi
     add_plan "$dir" "$branch" "$sha"
 }

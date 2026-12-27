@@ -54,7 +54,7 @@ SUPPORT_DIR="${MC_SUPPORT_DIR:-$HOME/Library/Application Support/MacCleaner}"
 AGENTS_DIR="${MC_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
 LOG_DIR="${MC_CLEANUP_LOG_DIR:-$HOME/Library/Logs/MacCleaner}"
 CONFIG_FILE="$SUPPORT_DIR/cleanup.conf"
-FILES=(run.sh worktrees.sh branches.sh xcode.sh warning.js)      # copied from this folder to $SUPPORT_DIR/libexec
+FILES=(setup.sh run.sh worktrees.sh branches.sh xcode.sh warning.js)      # copied from this folder to $SUPPORT_DIR/libexec
 APP_PATH="${MC_APP_PATH:-$HOME/Applications/MacCleaner.app}"
 MENU_LABEL="com.maccleaner.menubar"
 MENU_PLIST="$AGENTS_DIR/$MENU_LABEL.plist"
@@ -191,6 +191,24 @@ check_repos() {
     [ "$CAN_GIT" = true ] || HAS_ORIGIN=false
 }
 
+# Any copy of Xcode counts: Xcode.app, Xcode-beta.app, Xcode_26.app, or the selected one wherever it is.
+find_xcode() {
+    local app
+    if [ -n "${MC_XCODE_APP:-}" ]; then [ -d "$MC_XCODE_APP" ] && return 0
+    else for app in /Applications/Xcode*.app "$HOME"/Applications/Xcode*.app; do [ -d "$app/Contents/Developer" ] && return 0; done; fi
+    has xcode-select && xcode-select -p 2>/dev/null | grep -q '\.app/Contents/Developer'
+}
+
+# " (2 copies: Xcode, Xcode-beta)" when more than one is in the Applications folders.
+xcode_names() {
+    local app names="" n=0
+    for app in "${MC_APPS_DIR:-/Applications}"/Xcode*.app "$HOME"/Applications/Xcode*.app; do
+        [ -d "$app/Contents/Developer" ] || continue
+        app="${app##*/}"; names="$names, ${app%.app}"; n=$((n + 1))
+    done
+    [ "$n" -gt 1 ] && echo " ($n copies: ${names#, }; all are covered)"
+}
+
 detect() {
     MACOS_VERSION="$(sw_vers -productVersion 2>/dev/null || echo unknown)"
     MACOS_MAJOR="${MACOS_VERSION%%.*}"; case "$MACOS_MAJOR" in ''|*[!0-9]*) MACOS_MAJOR=0 ;; esac
@@ -201,7 +219,7 @@ detect() {
     has brew && HAS_BREW=true
     has gh && HAS_GH=true
     [ "$HAS_GH" = true ] && gh auth status >/dev/null 2>&1 && GH_AUTHED=true
-    if [ -d "${MC_XCODE_APP:-/Applications/Xcode.app}" ] || { has xcode-select && xcode-select -p 2>/dev/null | grep -q 'Xcode.app'; }; then HAS_XCODE=true; fi
+    if find_xcode; then HAS_XCODE=true; fi
     [ -d "$HOME/Library/Developer/Xcode/DerivedData" ] && HAS_DERIVED=true
     # Repositories: flags, the saved ones, or the repository you are in now (its main checkout).
     if [ -z "$REPO" ] && [ "$GIT_OK" = true ]; then
@@ -225,7 +243,7 @@ report() {
     if [ "$HAS_GH" = true ] && [ "$GH_AUTHED" = true ]; then ok "GitHub CLI (gh), signed in"
     elif [ "$HAS_GH" = true ]; then warn "GitHub CLI (gh) is installed but not signed in: branch cleanup needs it"
     else warn "GitHub CLI (gh) is not installed: branch cleanup needs it to read pull request states"; fi
-    if [ "$HAS_XCODE" = true ]; then ok "Xcode found"; else warn "Xcode not found: Xcode cleanup is unavailable"; fi
+    if [ "$HAS_XCODE" = true ]; then ok "Xcode found$(xcode_names)"; else warn "Xcode not found: Xcode cleanup is unavailable"; fi
     if [ "$HAS_XCODE" = true ] && [ "$HAS_DERIVED" != true ]; then note "No DerivedData folder yet; there is nothing to clean until Xcode has built something."; fi
     if launchctl_run print "$DOMAIN" >/dev/null 2>&1 || [ "${MC_SKIP_LAUNCHCTL:-}" = "1" ]; then ok "You are logged in to a desktop session (launchd agents can run)"
     else bad "No desktop session found for this user: launchd agents only run while you are logged in"; fi
@@ -297,7 +315,7 @@ test_automation() {
         note "Open Xcode and run this script with --check again to confirm it."; return 0
     fi
     local out
-    if out="$(osascript -e 'tell application "Xcode" to get version' 2>&1)"; then ok "Allowed to ask Xcode to quit"
+    if out="$(osascript -e 'tell application id "com.apple.dt.Xcode" to get version' 2>&1)"; then ok "Allowed to ask Xcode to quit"
     else
         warn "Not allowed to control Xcode yet ($out)"
         note "System Settings > Privacy & Security > Automation: allow this terminal (or osascript) to control Xcode."
@@ -352,7 +370,7 @@ choose_repositories() {
     done < <(find_repositories)
 
     say; say "Which git repositories should MacCleaner clean?"
-    say "It removes worktrees and branches that are already merged. Your work in progress is never touched."
+    say "It removes merged worktrees on schedule. Merged branches are only deleted when you pick them."
     while true; do
         say
         if [ "${#candidates[@]}" -eq 0 ]; then
@@ -418,7 +436,7 @@ choose_settings() {
         else
             case "$task" in
                 worktrees) ask_yes "Remove git worktrees whose branch is already in main?" y && TASKS="$TASKS,$task" ;;
-                branches) ask_yes "Remove local and remote branches whose pull request is merged?" y && TASKS="$TASKS,$task" ;;
+                branches) ask_yes "Check for merged branches, so you can choose which to delete?" y && TASKS="$TASKS,$task" ;;
                 xcode) ask_yes "Clean old Xcode files (DerivedData, device symbols, caches)?" y && TASKS="$TASKS,$task" ;;
             esac
         fi
@@ -441,7 +459,7 @@ choose_settings() {
     TIME_OF_DAY="$(printf '%02d:%02d' "$((10#${TIME_OF_DAY%%:*}))" "$((10#${TIME_OF_DAY##*:}))")"
 
     if in_list branches "$TASKS"; then
-        given BRANCH_SCOPE || { ask_choice "Branches: remove local, remote or both?" "$BRANCH_SCOPE" "local|remote|both"; BRANCH_SCOPE="$REPLY"; }
+        given BRANCH_SCOPE || { ask_choice "Branches: list local, remote or both?" "$BRANCH_SCOPE" "local|remote|both"; BRANCH_SCOPE="$REPLY"; }
         case "$BRANCH_SCOPE" in local|remote|both) ;; *) bad "--branch-scope must be local, remote or both"; exit 1 ;; esac
     fi
     if in_list xcode "$TASKS"; then
@@ -530,7 +548,7 @@ $schedule
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
-        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <string>/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     </dict>
     <key>StandardOutPath</key>
     <string>$LOG_DIR/scheduled-cleanup.out</string>
@@ -673,8 +691,11 @@ fi
 if [ "$INTERACTIVE" = true ] && ! ask_yes "Install this?" y; then say "Nothing changed."; exit 0; fi
 
 mkdir -p "$SUPPORT_DIR/bin" "$SUPPORT_DIR/libexec" "$AGENTS_DIR" "$LOG_DIR" || exit 1
-for f in "${FILES[@]}"; do cp "$SCRIPT_DIR/$f" "$SUPPORT_DIR/libexec/$f" || exit 1; done
-cp "$ROOT_DIR/bin/maccleaner" "$SUPPORT_DIR/bin/maccleaner" || exit 1
+# "maccleaner configure" runs the installed copy itself, which has nothing to copy.
+if ! [ "$SCRIPT_DIR" -ef "$SUPPORT_DIR/libexec" ]; then
+    for f in "${FILES[@]}"; do cp "$SCRIPT_DIR/$f" "$SUPPORT_DIR/libexec/$f" || exit 1; done
+    cp "$ROOT_DIR/bin/maccleaner" "$SUPPORT_DIR/bin/maccleaner" || exit 1
+fi
 chmod +x "$SUPPORT_DIR"/libexec/*.sh "$SUPPORT_DIR/bin/maccleaner"
 install_command_link
 write_config > "$CONFIG_FILE"

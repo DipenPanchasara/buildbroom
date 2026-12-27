@@ -3,7 +3,7 @@
 Scheduled cleanup for developer Macs. It removes what piles up and is safe to remove:
 
 - **Git worktrees** whose branch is already in main
-- **Branches** (local and remote) whose pull request is merged
+- **Branches** (local and remote) whose pull request is merged, when you pick them
 - **Xcode leftovers**: old DerivedData copies, old device symbols, unused simulators, compiler and package caches
 
 It runs on a schedule you choose, tells you with a notification when it starts and when it finishes (with numbers), and never closes Xcode while you are working in it.
@@ -36,7 +36,8 @@ Setup:
 | Menu item | What it does |
 |---|---|
 | Next run / Last run | When it runs next, and what the last run removed |
-| Run Now | Start a cleanup now |
+| Run Now… | Shows what would be removed, then **Clean Now** |
+| Review Branches… | Tick the merged branches to delete |
 | Preview What Would Be Removed… | A dry run. Deletes nothing |
 | Pause Schedule / Resume Schedule | Skip scheduled runs until you resume |
 | Settings… | Every setting below, with *Save and Apply* |
@@ -55,7 +56,7 @@ The icon changes when the schedule is paused or a run is waiting for a safe mome
 | `maccleaner check` | Report what is ready and what is missing. Changes nothing |
 | `maccleaner status` | Installed? Settings? Last run? |
 | `maccleaner run --dry-run` | List what a run would remove. Deletes nothing |
-| `maccleaner run --now` | Run the cleanup now |
+| `maccleaner run --now` | Show what would be removed, ask, then clean |
 | `maccleaner pause` / `resume` | Skip scheduled runs, or start them again |
 | `maccleaner worktrees`, `branches`, `xcode` | Run one cleanup on its own (`--help` for options) |
 | `maccleaner preview` | Show the full-screen warning for 5 seconds |
@@ -76,11 +77,17 @@ Otherwise a full-screen warning counts down 2 minutes with **Start now**, **Post
 
 ## Safety
 
-- Every script lists first and deletes only with `--apply`. Without a terminal it only lists, unless `--apply --yes`.
-- A branch is removed only when a merged pull request ends at that branch tip (or the tip is already in main). Branches with new commits, open pull requests, or checked out anywhere are kept.
-- A worktree is removed only when its branch is in main, it has no changes, it is not locked, and no running program uses it. Squash-merged branches are kept (use the branch script for those).
-- Simulator runtimes, Archives and booted simulators are never touched. Protect simulators by name with `--keep-simulators`.
+- **You see the list first.** `maccleaner run --now` and **Run Now** show what would be removed and ask. Scheduled runs follow the settings you chose, without asking.
+- **Branches are never deleted on a schedule.** A run only counts them. You pick them in **Review Branches** or with `maccleaner branches`. A branch is listed only when a merged pull request ends at its tip (or its tip is already in main). `main`, `master`, `develop`, `trunk`, `staging`, `production`, `release`, `release/*`, `gh-pages` and the default branch are never listed.
+- **Worktrees** are removed only when their branch is in main and has commits of its own made here, with no changes, no lock, no program using them, and no ignored files other than build output and downloads. A new worktree, or one holding a `.env`, is kept.
+- **Simulators** are removed only after they have not been used for the chosen number of days, even if Xcode marks them unavailable. With several Xcode copies, one that any copy can run counts as available. Runtimes, Archives and booted simulators are never touched.
+- **A setting that cannot be understood** skips its step and says so.
+- **Failures are reported** in the notification and the menu.
 - Every operation is written to `~/Library/Logs/MacCleaner/`. A deleted branch can be restored from the sha in the log: `git branch <name> <sha>`.
+
+## Signing in to GitHub
+
+Branch cleanup needs the [GitHub CLI](https://cli.github.com). Sign in with `gh auth login`, or **Sign in to GitHub** in the Review Branches window. MacCleaner never sees or stores a password or token. Deleting a branch on GitHub is a `git push`, so it uses your usual Git credentials.
 
 ## Settings file
 

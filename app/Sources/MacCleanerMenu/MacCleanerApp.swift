@@ -11,7 +11,14 @@ struct MenuContent: View {
         if let last = model.status.lastRunLine() { Text(last) }
         Divider()
         if model.isSetUp {
-            Button(model.isBusy ? "Working…" : "Run Now") { model.runNow() }.disabled(model.isBusy)
+            Button(model.isBusy ? "Working…" : "Run Now…") {
+                Task { bringToFront("output"); await model.previewForRun() }
+            }.disabled(model.isBusy)
+            Button("Review Branches…") {
+                model.reloadSettings()
+                bringToFront("branches")
+                Task { await model.loadBranches() }
+            }.disabled(model.isBusy || !model.settings.tasks.contains(.branches))
             Button("Preview What Would Be Removed…") {
                 Task { await model.preview(); bringToFront("output") }
             }.disabled(model.isBusy)
@@ -37,6 +44,7 @@ struct MenuContent: View {
 
 struct OutputView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -50,6 +58,15 @@ struct OutputView: View {
             .padding(8)
             .background(Color(nsColor: .textBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 6))
+            if model.offersClean {
+                HStack {
+                    Text("Nothing has been removed yet. Branches are chosen in Review Branches.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Cancel") { model.offersClean = false; dismiss() }
+                    Button("Clean Now") { model.cleanNow() }.disabled(model.isBusy)
+                }
+            }
         }
         .padding()
         .frame(minWidth: 560, minHeight: 320)
@@ -69,6 +86,7 @@ struct MacCleanerApp: App {
         Window("MacCleaner Settings", id: "settings") { SettingsView(model: model) }
             .windowResizability(.contentSize)
         Window("MacCleaner", id: "output") { OutputView(model: model) }
+        Window("MacCleaner Branches", id: "branches") { BranchReviewView(model: model) }
     }
 
     init() {}
@@ -77,6 +95,11 @@ struct MacCleanerApp: App {
 @main
 enum Main {
     static func main() {
+        // `--render-branches out.png` draws the branch window with made-up branches.
+        if let index = CommandLine.arguments.firstIndex(of: "--render-branches"), index + 1 < CommandLine.arguments.count {
+            renderBranches(to: CommandLine.arguments[index + 1])
+            return
+        }
         // `MacCleaner --render-settings out.png` draws the settings window to a picture and quits, to check the layout.
         let arguments = CommandLine.arguments
         if let index = arguments.firstIndex(of: "--render-settings"), index + 1 < arguments.count {
@@ -87,6 +110,17 @@ enum Main {
     }
 
     @MainActor
+    private static func renderBranches(to path: String) {
+        _ = NSApplication.shared
+        let model = AppModel()
+        model.settings.repositories = ["/Users/me/Projects/App"]
+        model.branches = BranchCandidate.parse("local\tfix-login\tabc\t41\t12\nremote\tfix-login\tabc\t41\t12\nremote\tdark-mode\tdef\t38\t20",
+                                               repository: "/Users/me/Projects/App").branches
+        model.picked = [model.branches[0].id]
+        render(BranchReviewView(model: model), width: 620, height: 360, to: path)
+    }
+
+    @MainActor
     private static func renderSettings(to path: String) {
         _ = NSApplication.shared
         let model = AppModel()
@@ -94,8 +128,13 @@ enum Main {
         settings.repositories = ["/Users/me/Projects/App", "/Users/me/Projects/Library"]
         settings.keepBranches = "release"
         model.settings = settings
-        let host = NSHostingView(rootView: SettingsView(model: model))
-        host.frame = NSRect(x: 0, y: 0, width: 560, height: 640)
+        render(SettingsView(model: model), width: 560, height: 640, to: path)
+    }
+
+    @MainActor
+    private static func render(_ view: some View, width: Int, height: Int, to path: String) {
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host
         host.layoutSubtreeIfNeeded()

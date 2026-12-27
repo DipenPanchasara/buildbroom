@@ -12,6 +12,11 @@ final class AppModel: ObservableObject {
     @Published var outputTitle: String = "MacCleaner"
     @Published var isBusy = false
     @Published var saveMessage: String?
+    /// The output window shows a preview that "Clean Now" would carry out.
+    @Published var offersClean = false
+    @Published var branches: [BranchCandidate] = []
+    @Published var branchNotes: [String] = []
+    @Published var picked: Set<String> = []
 
     private let runner: CommandRunner
     private let locations: Locations
@@ -54,20 +59,71 @@ final class AppModel: ObservableObject {
 
     // MARK: Actions
 
-    func runNow() {
+    /// Run Now starts with the list of what would go; nothing is removed until "Clean Now".
+    func previewForRun() async {
+        await preview()
+        offersClean = true
+    }
+
+    func cleanNow() {
         guard !isBusy else { return }
         isBusy = true
+        offersClean = false
+        show(title: "Cleaning…", "")
         Task {
-            let result = await runner.run(["run", "--now"])
+            let result = await runner.run(["run", "--now", "--yes"])
             isBusy = false
             refresh()
-            if !result.succeeded { show(title: "MacCleaner could not finish", result.output) }
+            show(title: result.succeeded ? "Result" : "MacCleaner finished with problems", result.output)
         }
+    }
+
+    // MARK: Branches
+
+    var pickedBranches: [BranchCandidate] { branches.filter { picked.contains($0.id) } }
+
+    func loadBranches() async {
+        isBusy = true
+        var found: [BranchCandidate] = []
+        var notes: [String] = []
+        for repository in settings.repositories {
+            let result = await runner.run(settings.branchListArguments, in: repository)
+            let parsed = BranchCandidate.parse(result.output, repository: repository)
+            found += parsed.branches
+            notes += parsed.notes.map { "\(repository): \($0)" }
+        }
+        branches = found
+        branchNotes = notes
+        picked = []
+        isBusy = false
+    }
+
+    func deletePickedBranches() async {
+        let chosen = pickedBranches
+        isBusy = true
+        var messages: [String] = []
+        for repository in settings.repositories {
+            let here = chosen.filter { $0.repository == repository }
+            guard !here.isEmpty else { continue }
+            let result = await runner.run(settings.branchDeleteArguments(here), in: repository)
+            messages.append(result.output)
+        }
+        await loadBranches()
+        offersClean = false
+        show(title: "Branch cleanup", messages.joined(separator: "\n"))
+    }
+
+    /// Signing in is done by GitHub's own tool in Terminal; MacCleaner never sees a password or token.
+    func signInToGitHub() {
+        runInTerminal("MacCleaner GitHub Sign-in.command", """
+        if command -v gh >/dev/null; then gh auth login; else echo "Install the GitHub CLI first: https://cli.github.com"; fi
+        """)
     }
 
     /// Lists what a run would remove, without removing anything.
     func preview() async {
         isBusy = true
+        offersClean = false
         let result = await runner.run(["run", "--dry-run"])
         isBusy = false
         show(title: "What a run would remove", result.output)
@@ -75,6 +131,7 @@ final class AppModel: ObservableObject {
 
     func check() async {
         isBusy = true
+        offersClean = false
         let result = await runner.run(["check"])
         isBusy = false
         show(title: "Setup check", result.output)
@@ -91,8 +148,12 @@ final class AppModel: ObservableObject {
 
     /// The terminal wizard checks the Mac and offers fixes, so first-time setup happens there.
     func openSetupInTerminal() {
-        let script = FileManager.default.temporaryDirectory.appendingPathComponent("MacCleaner Setup.command")
-        let text = "#!/bin/bash\nclear\n\"\(locations.command.path)\" setup\necho\nread -n 1 -s -r -p \"Press any key to close.\"\n"
+        runInTerminal("MacCleaner Setup.command", "\"\(locations.command.path)\" setup")
+    }
+
+    private func runInTerminal(_ fileName: String, _ command: String) {
+        let script = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        let text = "#!/bin/bash\nclear\n\(command)\necho\nread -n 1 -s -r -p \"Press any key to close.\"\n"
         try? text.write(to: script, atomically: true, encoding: .utf8)
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         NSWorkspace.shared.open(script)

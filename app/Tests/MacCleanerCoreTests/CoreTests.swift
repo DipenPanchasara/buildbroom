@@ -178,3 +178,21 @@ final class StatusTests: XCTestCase {
         XCTAssertTrue(line!.hasSuffix("Removed 3 worktrees. Freed 12 GB."))
     }
 }
+
+final class BranchTests: XCTestCase {
+    func testListOutputIsSplitIntoBranchesAndNotes() {
+        let parsed = BranchCandidate.parse("Could not fetch\nremote\tdone\tabc\t4\t2\n", repository: "/r")
+        XCTAssertEqual(parsed.branches.map(\.pick), ["remote:done:abc"])
+        XCTAssertEqual(parsed.notes, ["Could not fetch"])
+    }
+
+    func testDeleteArgumentsNameOnlyThePickedBranches() {
+        var settings = CleanerSettings()
+        settings.branchScope = .local
+        settings.keepBranches = "one, two"
+        let picked = BranchCandidate.parse("local\tdone\tabc\t4\t2", repository: "/r").branches
+        XCTAssertEqual(settings.branchDeleteArguments(picked),
+                       ["branches", "--local", "--keep", "one", "--keep", "two", "--pick", "local:done:abc"])
+        XCTAssertFalse(settings.branchDeleteArguments(picked).contains("--apply"))
+    }
+}

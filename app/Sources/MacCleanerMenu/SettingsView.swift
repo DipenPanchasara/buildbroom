@@ -54,7 +54,7 @@ struct SettingsView: View {
     private var tasksSection: some View {
         Section("Clean") {
             Toggle("Git worktrees whose branch is already in main", isOn: taskBinding(.worktrees))
-            Toggle("Branches whose pull request is merged", isOn: taskBinding(.branches))
+            Toggle("Merged branches (listed; you choose which to delete)", isOn: taskBinding(.branches))
             Toggle("Xcode leftovers (DerivedData, device symbols, caches)", isOn: taskBinding(.xcode))
         }
     }

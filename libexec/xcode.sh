@@ -23,9 +23,10 @@
 # Mix them with commas, for example: derived-data,2,10-12
 #
 # Steps (default: the first three):
-#   --simulators       simulators whose runtime is gone, or unused for --days
-#   --derived-data     DerivedData older than --days, and older copies of one project
-#   --device-support   device symbols of older iOS versions (newest per device is kept)
+#   --simulators       simulators unused for --days (including those whose runtime is gone)
+#   --derived-data     DerivedData not used for --days
+#   --device-support   device symbols of older iOS, watchOS, tvOS and visionOS versions
+#                      (newest per device is kept)
 #   --spm-cache        the SwiftPM download cache (packages are fetched again)
 #   --compiler-caches  the module and SDK caches inside DerivedData
 #   --all              every step above
@@ -55,8 +56,20 @@ DEV_DIR="${MC_DEVELOPER_DIR:-$HOME/Library/Developer}"
 CACHES_DIR="${MC_CACHES_DIR:-$HOME/Library/Caches}"
 LOG_DIR="${MC_CLEANUP_LOG_DIR:-$HOME/Library/Logs/MacCleaner}"
 LOG_FILE="$LOG_DIR/xcode-cleanup.log"
-DERIVED_DATA="$DEV_DIR/Xcode/DerivedData"
-DEVICE_SUPPORT="$DEV_DIR/Xcode/iOS DeviceSupport"
+DERIVED_ROOTS=("$DEV_DIR/Xcode/DerivedData")
+DEVICE_SUPPORT_ROOTS=()
+for platform in iOS watchOS tvOS visionOS xrOS; do
+    DEVICE_SUPPORT_ROOTS+=("$DEV_DIR/Xcode/$platform DeviceSupport")
+done
+# Xcode can keep DerivedData somewhere else (Settings > Locations). A location relative to
+# each project has no single folder to clean, so only a full path is used.
+CUSTOM_DERIVED="${MC_CUSTOM_DERIVED_DATA-$(defaults read com.apple.dt.Xcode IDECustomDerivedDataLocation 2>/dev/null)}"
+case "$CUSTOM_DERIVED" in "~/"*) CUSTOM_DERIVED="$HOME/${CUSTOM_DERIVED#\~/}" ;; esac
+while [ "${CUSTOM_DERIVED%/}" != "$CUSTOM_DERIVED" ]; do CUSTOM_DERIVED="${CUSTOM_DERIVED%/}"; done
+case "$CUSTOM_DERIVED" in
+    "$HOME"|"${DERIVED_ROOTS[0]}") ;;
+    /*) DERIVED_ROOTS+=("$CUSTOM_DERIVED") ;;
+esac
 SPM_CACHE="$CACHES_DIR/org.swift.swiftpm"
 SIM_DEVICES="$DEV_DIR/CoreSimulator/Devices"
 
@@ -71,6 +84,7 @@ N_DONE=0
 N_FAILED=0
 DONE_KB=0
 PLAN_FILE=""
+SIMCTL_DIR=""          # the Xcode whose simctl answered first
 
 usage() { awk 'NR >= 3 && /^#/ { sub(/^# ?/, ""); print; next } NR >= 3 { exit }' "${BASH_SOURCE[0]}"; }
 
@@ -149,7 +163,7 @@ free_kb() { df -k / | awk 'NR == 2 { print $4 }'; }
 
 # Newest change time inside a folder (two levels deep), as epoch seconds.
 newest_mtime() {
-    find "$1" -maxdepth 2 -exec stat -f %m {} + 2>/dev/null | sort -nr | head -1
+    find "$1" -maxdepth 2 -exec /usr/bin/stat -f %m {} + 2>/dev/null | sort -nr | head -1
 }
 
 age_days() { echo $(( (NOW - $1) / 86400 )); }
@@ -164,7 +178,7 @@ is_kept() {
 is_safe_target() {
     local p="$1" root
     [ -n "$p" ] && [ -e "$p" ] && [ ! -L "$p" ] || return 1
-    for root in "$DERIVED_DATA" "$DEVICE_SUPPORT" "$SPM_CACHE"; do
+    for root in "${DERIVED_ROOTS[@]}" "${DEVICE_SUPPORT_ROOTS[@]}" "$SPM_CACHE"; do
         case "$p" in "$root"/?*) return 0 ;; esac
     done
     return 1
@@ -194,10 +208,39 @@ add_path_candidate() {
     add_candidate "$step" "$step" "$(size_kb "$path")" "$age" "$reason" "$(basename "$path")" "$path"
 }
 
+# The developer folder of every installed Xcode, one per line, the selected one first.
+# An empty line means: no full Xcode was found, so use whatever xcrun picks.
+xcode_developer_dirs() {
+    if [ -n "${MC_XCODE_DIRS+set}" ]; then printf '%s\n' "$MC_XCODE_DIRS" | tr ':' '\n'; return; fi
+    local found app
+    found="$({
+        xcode-select -p 2>/dev/null
+        for app in /Applications/Xcode*.app "$HOME"/Applications/Xcode*.app; do echo "$app/Contents/Developer"; done
+        mdfind "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'" 2>/dev/null | sed 's|$|/Contents/Developer|'
+    } | awk '/\.app\/Contents\/Developer$/ && !seen[$0]++' | while IFS= read -r app; do [ -d "$app" ] && echo "$app"; done)"
+    printf '%s\n' "$found"
+}
+
 plan_simulators() {
     log "action=STEP name=simulators status=planning days=$DAYS"
     command -v xcrun >/dev/null 2>&1 || { log "action=STEP name=simulators status=skipped reason=no-xcrun"; return; }
-    local udid name state avail runtime dir last age reason
+    local udid name state avail runtime dir last age reason dev out tmp files=() silent=0 n=0
+    tmp="$(mktemp -d)"
+    # Ask every installed Xcode. A simulator that any one of them can run is still usable.
+    while IFS= read -r dev; do
+        out="$tmp/$n.json"; n=$((n + 1))
+        if [ -n "$dev" ]; then DEVELOPER_DIR="$dev" xcrun simctl list devices -j > "$out" 2>/dev/null
+        else xcrun simctl list devices -j > "$out" 2>/dev/null; fi
+        if [ $? -eq 0 ] && [ -s "$out" ]; then
+            files+=("$out"); [ -n "$SIMCTL_DIR" ] || SIMCTL_DIR="$dev"
+            log "action=STEP name=simulators status=listed xcode=\"${dev:-selected}\""
+        else
+            silent=$((silent + 1))
+            log "action=STEP name=simulators status=no-answer xcode=\"${dev:-selected}\""
+        fi
+    done < <(xcode_developer_dirs)
+    [ "${#files[@]}" -gt 0 ] || { rm -rf "$tmp"; log "action=STEP name=simulators status=skipped reason=no-simulator-list"; return; }
+    [ "$n" -gt 1 ] && echo "Simulators checked against $n installed Xcode copies."
     while IFS=$'\t' read -r udid name state avail runtime; do
         dir="$SIM_DEVICES/$udid"
         if is_kept "$name"; then
@@ -209,62 +252,83 @@ plan_simulators() {
             continue
         fi
         [ -d "$dir" ] || { log "action=KEEP kind=simulator reason=no-data-folder name=\"$name\" udid=$udid"; continue; }
-        last="$(stat -f %m "$dir/data/Library/Preferences" 2>/dev/null || stat -f %m "$dir")"
+        # The full path matters: GNU stat, if it is first on PATH, reads -f differently.
+        last="$(/usr/bin/stat -f %m "$dir/data/Library/Preferences" 2>/dev/null || /usr/bin/stat -f %m "$dir" 2>/dev/null)"
+        case "$last" in ''|*[!0-9]*) log "action=KEEP kind=simulator reason=unknown-age name=\"$name\" udid=$udid"; continue ;; esac
         age="$(age_days "$last")"
-        if [ "$avail" = "1" ] && [ "$age" -le "$DAYS" ]; then
+        # If one copy did not answer, it may be the one that can run this simulator.
+        [ "$silent" -gt 0 ] && avail=1
+        # Recently used simulators stay, even when no runtime can run them right now.
+        if [ "$age" -le "$DAYS" ]; then
             log "action=KEEP kind=simulator reason=used-${age}d-ago name=\"$name\" udid=$udid runtime=$runtime"
             continue
         fi
-        reason="unused-${age}d"; [ "$avail" = "0" ] && reason="runtime-removed"
+        reason="unused-${age}d"; [ "$avail" = "0" ] && reason="runtime-removed-unused-${age}d"
         add_candidate simulators simulator "$(size_kb "$dir")" "$age" "$reason" "$name [$runtime]" "$udid"
-    done < <(xcrun simctl list devices -j 2>/dev/null | python3 -I -c '
+    done < <(python3 -I -c '
 import json, sys
-for runtime, devices in json.load(sys.stdin)["devices"].items():
-    for d in devices:
-        print("\t".join([d["udid"], d["name"], d["state"], "1" if d.get("isAvailable") else "0", runtime.rsplit(".", 1)[-1]]))
-')
+found = {}
+for path in sys.argv[1:]:
+    with open(path) as handle:
+        for runtime, devices in json.load(handle)["devices"].items():
+            for d in devices:
+                row = found.setdefault(d["udid"], [d["udid"], d["name"], d["state"], "0", runtime.rsplit(".", 1)[-1]])
+                if d.get("isAvailable"):
+                    row[3] = "1"
+                if d["state"] != "Shutdown":
+                    row[2] = d["state"]
+for row in found.values():
+    print("\t".join(row))
+' "${files[@]}")
+    rm -rf "$tmp"
 }
 
 plan_derived_data() {
-    log "action=STEP name=derived-data status=planning days=$DAYS"
-    [ -d "$DERIVED_DATA" ] || { log "action=STEP name=derived-data status=skipped reason=no-folder"; return; }
-    local entries="" d base group mtime age prev=""
-    for d in "$DERIVED_DATA"/*/; do
+    local root
+    for root in "${DERIVED_ROOTS[@]}"; do plan_derived_data_in "$root"; done
+}
+
+plan_derived_data_in() {
+    local root="$1"
+    log "action=STEP name=derived-data status=planning days=$DAYS folder=\"$root\""
+    [ -d "$root" ] || { log "action=STEP name=derived-data status=skipped reason=no-folder folder=\"$root\""; return; }
+    local d base mtime age
+    for d in "$root"/*/; do
         d="${d%/}"; [ -d "$d" ] || continue
         base="$(basename "$d")"
         # Project folders are named <Name>-<28 letters>. The module caches are not.
         echo "$base" | grep -Eq '^.+-[a-z]{28}$' || continue
-        group="${base%-*}"; mtime="$(newest_mtime "$d")"
-        entries="$entries$group"$'\t'"${mtime:-0}"$'\t'"$d"$'\n'
-    done
-    [ -n "$entries" ] || return
-    while IFS=$'\t' read -r group mtime d; do
-        age="$(age_days "$mtime")"
-        if [ "$group" = "$prev" ]; then
-            add_path_candidate derived-data "$d" "older-copy-${age}d" "$age"
-        elif [ "$age" -gt "$DAYS" ]; then
-            prev="$group"
+        mtime="$(newest_mtime "$d")"; age="$(age_days "${mtime:-0}")"
+        # Folders with the same name can belong to different worktrees or clones, so age alone decides.
+        if [ "$age" -gt "$DAYS" ]; then
             add_path_candidate derived-data "$d" "unused-${age}d" "$age"
         else
-            prev="$group"
-            log "action=KEEP kind=derived-data reason=newest-used-${age}d-ago target=\"$d\""
+            log "action=KEEP kind=derived-data reason=used-${age}d-ago target=\"$d\""
         fi
-    done < <(printf '%s' "$entries" | sort -t$'\t' -k1,1 -k2,2nr)
+    done
 }
 
 plan_compiler_caches() {
     log "action=STEP name=compiler-caches status=planning"
-    local name
-    for name in ModuleCache.noindex SDKExplicitPrecompiledModules SDKStatCaches.noindex SymbolCache.noindex CompilationCache.noindex; do
-        [ -d "$DERIVED_DATA/$name" ] && add_path_candidate compiler-caches "$DERIVED_DATA/$name" "rebuilt-on-next-build"
+    local name root
+    for root in "${DERIVED_ROOTS[@]}"; do
+        for name in ModuleCache.noindex SDKExplicitPrecompiledModules SDKStatCaches.noindex SymbolCache.noindex CompilationCache.noindex; do
+            [ -d "$root/$name" ] && add_path_candidate compiler-caches "$root/$name" "rebuilt-on-next-build"
+        done
     done
 }
 
 plan_device_support() {
-    log "action=STEP name=device-support status=planning"
-    [ -d "$DEVICE_SUPPORT" ] || { log "action=STEP name=device-support status=skipped reason=no-folder"; return; }
+    local root
+    for root in "${DEVICE_SUPPORT_ROOTS[@]}"; do plan_device_support_in "$root"; done
+}
+
+plan_device_support_in() {
+    local root="$1"
+    log "action=STEP name=device-support status=planning folder=\"$root\""
+    [ -d "$root" ] || { log "action=STEP name=device-support status=skipped reason=no-folder folder=\"$root\""; return; }
     local entries="" d name model version key prev=""
-    for d in "$DEVICE_SUPPORT"/*/; do
+    for d in "$root"/*/; do
         d="${d%/}"; [ -d "$d" ] || continue
         name="$(basename "$d")"; model="${name%% *}"; version="$(echo "$name" | awk '{print $2}')"
         # Zero-padded version, so "26.10" sorts after "26.9".
@@ -274,10 +338,10 @@ plan_device_support() {
     [ -n "$entries" ] || return
     while IFS=$'\t' read -r model key d; do
         if [ "$model" = "$prev" ]; then
-            add_path_candidate device-support "$d" "older-ios-version"
+            add_path_candidate device-support "$d" "older-os-version"
         else
             prev="$model"
-            log "action=KEEP kind=device-support reason=newest-ios-version target=\"$d\""
+            log "action=KEEP kind=device-support reason=newest-os-version target=\"$d\""
         fi
     done < <(printf '%s' "$entries" | sort -t$'\t' -k1,1 -k2,2r)
 }
@@ -287,17 +351,17 @@ plan_spm_cache() {
     [ -d "$SPM_CACHE" ] || { log "action=STEP name=spm-cache status=skipped reason=no-folder"; return; }
     local item
     for item in "$SPM_CACHE"/*; do
-        [ -e "$item" ] && add_path_candidate spm-cache "$item" "download-cache"
+        [ -e "$item" ] && add_path_candidate spm-cache "$item" "downloaded-again-when-needed"
     done
 }
 
 step_title() {
     case "$1" in
-        simulators) echo "📱 Simulators (unused for $DAYS days, or runtime removed)" ;;
-        derived-data) echo "🗂  DerivedData (older than $DAYS days, or an older copy of the same project)" ;;
+        simulators) echo "📱 Simulators (unused for $DAYS days)" ;;
+        derived-data) echo "🗂  DerivedData (not used for $DAYS days)" ;;
         compiler-caches) echo "⚙️  Compiler caches inside DerivedData" ;;
-        device-support) echo "📲 Device symbols (older iOS versions of the same device)" ;;
-        spm-cache) echo "📦 SwiftPM cache (packages are downloaded again on the next build)" ;;
+        device-support) echo "📲 Device symbols (older system versions of the same device)" ;;
+        spm-cache) echo "📦 Swift package downloads (fetched again on the next build)" ;;
     esac
 }
 
@@ -391,7 +455,8 @@ execute_item() {
     local n="$1" step="$2" kind="$3" size="$4" age="$5" reason="$6" label="$7" target="$8" rc
     log "action=DELETE kind=$kind status=started item=$n size_kb=$size age_days=$age reason=$reason name=\"$label\" target=\"$target\""
     if [ "$kind" = "simulator" ]; then
-        xcrun simctl delete "$target" >/dev/null 2>&1; rc=$?
+        if [ -n "$SIMCTL_DIR" ]; then DEVELOPER_DIR="$SIMCTL_DIR" xcrun simctl delete "$target" >/dev/null 2>&1; rc=$?
+        else xcrun simctl delete "$target" >/dev/null 2>&1; rc=$?; fi
     else
         if ! is_safe_target "$target"; then
             log "action=DELETE kind=$kind status=failed item=$n reason=unsafe-target target=\"$target\""

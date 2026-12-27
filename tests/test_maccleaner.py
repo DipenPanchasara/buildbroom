@@ -41,8 +41,8 @@ class CleanupXcodeTests(unittest.TestCase):
         return self.folder(self.derived, "%s-%s" % (name, letter * 28), days_old)
 
     def run_script(self, *args, answers=None):
-        env = {"HOME": str(self.root), "PATH": "/usr/bin:/bin",
-               "MC_DEVELOPER_DIR": str(self.dev), "MC_CACHES_DIR": str(self.root / "Caches"),
+        env = {"HOME": str(self.root), "PATH": getattr(self, "path", "/usr/bin:/bin"),
+               "MC_XCODE_DIRS": getattr(self, "xcodes", ""), "MC_CUSTOM_DERIVED_DATA": getattr(self, "custom", ""), "MC_DEVELOPER_DIR": str(self.dev), "MC_CACHES_DIR": str(self.root / "Caches"),
                "MC_CLEANUP_LOG_DIR": str(self.log.parent), "MC_SKIP_PROCESS_CHECK": "1"}
         # With no answers there is no terminal and no input, like a scheduled job.
         return subprocess.run(["bash", str(HERE / "xcode.sh")] + list(args), capture_output=True, text=True,
@@ -65,13 +65,16 @@ class CleanupXcodeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertTrue(old.exists())
 
-    def test_apply_removes_the_older_copy_and_keeps_the_newest(self):
-        older = self.project("Dash", "a", 17)
-        newest = self.project("Dash", "b", 1)
+    def test_a_recently_used_folder_with_the_same_name_is_kept(self):
+        # Two worktrees or clones of one project: same name, different folders, both in use.
+        first = self.project("Dash", "a", 17)
+        second = self.project("Dash", "b", 1)
+        old = self.project("Dash", "c", 45)
         result = self.run_script("--derived-data", "--apply", "--yes")
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertFalse(older.exists())
-        self.assertTrue(newest.exists())
+        self.assertTrue(first.exists())
+        self.assertTrue(second.exists())
+        self.assertFalse(old.exists())
 
     def test_old_project_is_removed_and_a_recent_one_is_kept(self):
         stale = self.project("Stale", "a", 45)
@@ -170,6 +173,101 @@ class CleanupXcodeTests(unittest.TestCase):
         self.assertTrue(ten.exists())
         self.assertTrue(other.exists())
 
+    def test_watch_tv_and_vision_symbols_are_cleaned_like_ios(self):
+        for platform, model in (("watchOS", "Watch7,1"), ("tvOS", "AppleTV14,1"), ("visionOS", "RealityDevice14,1")):
+            parent = self.dev / ("Xcode/%s DeviceSupport" % platform)
+            parent.mkdir()
+            old = self.folder(parent, model + " 26.1 (A)", 10)
+            new = self.folder(parent, model + " 26.2 (B)", 10)
+            self.run_script("--device-support", "--apply", "--yes")
+            self.assertFalse(old.exists(), platform)
+            self.assertTrue(new.exists(), platform)
+
+    def test_symbol_folders_without_a_model_name_are_kept(self):
+        # Older Xcode versions name the folder after the version only.
+        first = self.folder(self.symbols, "15.0 (19A346)", 10)
+        second = self.folder(self.symbols, "16.4 (20E247)", 10)
+        self.run_script("--device-support", "--apply", "--yes")
+        self.assertTrue(first.exists() and second.exists())
+
+    def test_a_custom_derived_data_folder_is_cleaned_and_other_folders_in_it_stay(self):
+        custom = self.root / "My Builds"
+        custom.mkdir()
+        stale = self.folder(custom, "App-" + "a" * 28, 45)
+        other = self.folder(custom, "Holiday photos", 400)
+        self.custom = str(custom) + "/"
+        self.run_script("--derived-data", "--compiler-caches", "--apply", "--yes")
+        self.assertFalse(stale.exists())
+        self.assertTrue(other.exists())
+
+    def test_unusable_custom_derived_data_values_are_ignored(self):
+        for value in ("/", "DerivedData", str(self.root)):
+            self.custom = value
+            result = self.run_script("--derived-data")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.log_text().count("name=derived-data status=planning"), 1, value)
+            self.log.unlink()
+
+    def test_gnu_stat_on_the_path_does_not_change_the_result(self):
+        fake = self.root / "gnubin"
+        fake.mkdir()
+        (fake / "stat").write_text("#!/bin/bash\necho /\n")
+        (fake / "stat").chmod(0o755)
+        self.path = "%s:/usr/bin:/bin" % fake
+        stale, recent = self.project("Stale", "a", 45), self.project("Recent", "b", 5)
+        self.run_script("--derived-data", "--apply", "--yes")
+        self.assertFalse(stale.exists())
+        self.assertTrue(recent.exists())
+
+    def two_xcodes(self, answers):
+        """A fake xcrun: answers maps an Xcode name to whether it can run the one simulator (None: no answer)."""
+        tools = self.root / "tools"
+        tools.mkdir(exist_ok=True)
+        self.deleted = self.root / "deleted.txt"
+        cases = ""
+        for name, can_run in answers.items():
+            reply = "exit 1" if can_run is None else "echo '%s'" % (
+                '{"devices":{"x.iOS-26-0":[{"udid":"AAAA","name":"Phone","state":"Shutdown","isAvailable":%s}]}}'
+                % ("true" if can_run else "false"))
+            cases += '%s) %s ;;\n' % (name, reply)
+        (tools / "xcrun").write_text('#!/bin/bash\nif [ "$2" = delete ]; then echo "$3" >> "%s"; exit 0; fi\n'
+                                     'case "$DEVELOPER_DIR" in\n%sesac\n' % (self.deleted, cases))
+        (tools / "xcrun").chmod(0o755)
+        self.path = "%s:/usr/bin:/bin" % tools
+        self.xcodes = ":".join(answers)
+        data = self.dev / "CoreSimulator/Devices/AAAA/data/Library/Preferences"
+        data.mkdir(parents=True, exist_ok=True)
+        self.simulator_data = data
+        self.used(days_ago=90)
+
+    def used(self, days_ago):
+        stamp = time.time() - days_ago * self.DAY
+        os.utime(self.simulator_data, (stamp, stamp))
+
+    def test_a_simulator_that_any_installed_xcode_can_run_is_kept(self):
+        self.two_xcodes({"old": False, "beta": True})
+        self.used(days_ago=1)
+        result = self.run_script("--simulators", "--apply", "--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.deleted.exists(), result.stdout)
+
+    def test_a_simulator_that_no_installed_xcode_can_run_is_removed(self):
+        self.two_xcodes({"old": False, "beta": False})
+        self.run_script("--simulators", "--apply", "--yes")
+        self.assertEqual(self.deleted.read_text(), "AAAA\n")
+
+    def test_a_recently_used_simulator_is_kept_when_its_runtime_is_missing(self):
+        self.two_xcodes({"old": False})
+        self.used(days_ago=1)
+        self.run_script("--simulators", "--apply", "--yes")
+        self.assertFalse(self.deleted.exists())
+
+    def test_a_recent_simulator_is_kept_when_one_xcode_does_not_answer(self):
+        self.two_xcodes({"old": False, "beta": None})
+        self.used(days_ago=1)
+        self.run_script("--simulators", "--apply", "--yes")
+        self.assertFalse(self.deleted.exists())
+
     def test_a_log_that_cannot_be_written_stops_before_deleting(self):
         old = self.project("Stale", "a", 45)
         (self.root / "logs").write_text("this is a file, not a folder")
@@ -234,6 +332,10 @@ class CleanupBranchesTests(unittest.TestCase):
                               cwd=self.work, env=self.env, input=answers,
                               stdin=None if answers is not None else subprocess.DEVNULL)
 
+    def delete_all(self, *args):
+        """Pick every listed branch and confirm, as a person would."""
+        return self.run_script("--choose", *args, answers="all\ny\n")
+
     def local(self):
         return set(self.git("branch", "--format=%(refname:short)").split())
 
@@ -251,28 +353,66 @@ class CleanupBranchesTests(unittest.TestCase):
         self.assertIn("mode=dry-run action=DELETE kind=local-branch status=planned", self.log_text())
         self.assertIn("kind=remote-branch status=planned", self.log_text())
 
-    def test_apply_needs_a_terminal_or_yes(self):
+    def test_apply_and_yes_never_delete_without_a_choice(self):
         self.branch("done", merged=1)
-        self.assertEqual(self.run_script("--apply").returncode, 1)
+        for args in (("--apply",), ("--apply", "--yes")):
+            self.assertEqual(self.run_script(*args).returncode, 1, args)
+        self.assertEqual(self.run_script("--yes").returncode, 0)
         self.assertIn("done", self.local())
+        self.assertIn("done", self.remote())
+
+    def test_shared_branches_are_never_offered(self):
+        for number, name in enumerate(("staging", "production", "release/1.0", "gh-pages"), 1):
+            self.branch(name, merged=number)
+        self.delete_all()
+        self.assertTrue({"staging", "production", "release/1.0", "gh-pages"} <= self.local() & self.remote())
+
+    def test_a_remote_with_another_name_is_used_when_it_is_the_only_one(self):
+        self.branch("done", merged=1)
+        self.git("remote", "rename", "origin", "upstream")
+        self.delete_all("--remote")
+        self.assertNotIn("done", {l.split("refs/heads/")[1] for l in self.git("ls-remote", "--heads", "upstream").splitlines()})
+
+    def test_list_prints_one_row_per_branch_and_deletes_nothing(self):
+        self.branch("done", merged=1)
+        sha = self.git("rev-parse", "done")
+        result = self.run_script("--list")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [line.split("\t")[:4] for line in result.stdout.splitlines()]
+        self.assertEqual(rows, [["local", "done", sha, "1"], ["remote", "done", sha, "1"]])
+        self.assertIn("done", self.local())
+
+    def test_pick_deletes_exactly_the_picked_branch(self):
+        self.branch("aaa", merged=1)
+        self.branch("bbb", merged=2)
+        result = self.run_script("--pick", "remote:aaa:" + self.git("rev-parse", "aaa"))
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.remote(), {"main", "bbb"})
+        self.assertEqual(self.local(), {"main", "aaa", "bbb"})
+
+    def test_pick_leaves_a_branch_that_moved_or_is_protected(self):
+        self.branch("done", merged=1)
+        self.run_script("--pick", "local:done:" + "0" * 40, "--pick", "remote:main:" + self.git("rev-parse", "main"))
+        self.assertEqual(self.local(), {"main", "done"})
+        self.assertEqual(self.remote(), {"main", "done"})
 
     def test_apply_removes_the_merged_branch_locally_and_on_the_remote(self):
         self.branch("done", merged=1)
-        result = self.run_script("--apply", "--yes")
+        result = self.delete_all()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("done", self.local())
         self.assertNotIn("done", self.remote())
 
     def test_a_squash_merged_branch_is_removed_though_it_is_not_in_main(self):
         self.branch("squashed", merged=1)
-        self.run_script("--apply", "--yes")
+        self.delete_all()
         self.assertNotIn("squashed", self.local())
 
     def test_open_unmerged_and_protected_branches_are_kept(self):
         self.branch("openpr", merged=2, state="OPEN")
         self.branch("nopr")
         self.branch("keepme", merged=3)
-        self.run_script("--apply", "--yes", "--keep", "keepme")
+        self.delete_all("--keep", "keepme")
         self.assertTrue({"main", "openpr", "nopr", "keepme"} <= self.local())
         self.assertTrue({"main", "openpr", "nopr", "keepme"} <= self.remote())
         text = self.log_text()
@@ -282,7 +422,7 @@ class CleanupBranchesTests(unittest.TestCase):
     def test_a_branch_that_an_open_pr_is_based_on_is_kept(self):
         self.branch("first", merged=1)
         self.prs.append((2, "second", "OPEN", "0" * 40, "first"))
-        self.run_script("--apply", "--yes")
+        self.delete_all()
         self.assertIn("first", self.local())
         self.assertIn("first", self.remote())
         self.assertIn("reason=open-pr-based-on-it", self.log_text())
@@ -292,7 +432,7 @@ class CleanupBranchesTests(unittest.TestCase):
         self.git("checkout", "-q", "work")
         self.git("commit", "-q", "--allow-empty", "-m", "after the merge")
         self.git("checkout", "-q", "main")
-        self.run_script("--apply", "--yes")
+        self.delete_all()
         self.assertIn("work", self.local())
         self.assertNotIn("work", self.remote())
         self.assertIn("reason=commits-after-merge", self.log_text())
@@ -302,7 +442,7 @@ class CleanupBranchesTests(unittest.TestCase):
         self.branch("other", merged=2)
         self.git("worktree", "add", "-q", str(self.root / "wt"), "other")
         self.git("checkout", "-q", "here")
-        self.run_script("--apply", "--yes", "--local")
+        self.delete_all("--local")
         self.assertTrue({"here", "other"} <= self.local())
         text = self.log_text()
         self.assertIn("reason=checked-out", text)
@@ -310,7 +450,7 @@ class CleanupBranchesTests(unittest.TestCase):
 
     def test_local_and_remote_options_limit_the_step(self):
         self.branch("done", merged=1)
-        self.run_script("--apply", "--yes", "--remote")
+        self.delete_all("--remote")
         self.assertIn("done", self.local())
         self.assertNotIn("done", self.remote())
 
@@ -344,10 +484,10 @@ class CleanupBranchesTests(unittest.TestCase):
     def test_every_delete_is_logged_with_the_sha_to_restore_it(self):
         self.branch("done", merged=1)
         sha = self.git("rev-parse", "done")
-        self.run_script("--apply", "--yes", "--local")
+        self.delete_all("--local")
         lines = [line for line in self.log_text().splitlines() if "action=DELETE" in line]
         self.assertEqual([re.search(r"status=(\w+)", line)[1] for line in lines], ["planned", "started", "ok"])
-        self.assertIn("mode=apply", lines[0])
+        self.assertIn("mode=interactive", lines[0])
         self.assertIn("sha=" + sha, lines[2])
         self.assertIn('restore="git branch done %s"' % sha, lines[2])
         self.assertIn("action=RUN status=finished items=1 failed=0", self.log_text())
@@ -360,14 +500,14 @@ class CleanupBranchesTests(unittest.TestCase):
     def test_a_log_that_cannot_be_written_stops_before_deleting(self):
         self.branch("done", merged=1)
         (self.root / "logs").write_text("this is a file, not a folder")
-        result = self.run_script("--apply", "--yes")
+        result = self.delete_all()
         self.assertEqual(result.returncode, 1)
         self.assertIn("done", self.local())
 
     def test_a_missing_pr_table_stops_without_deleting(self):
         self.branch("done", merged=1)
         self.env["MC_PR_TSV"] = str(self.root / "missing.tsv")
-        result = subprocess.run(["bash", str(HERE / "branches.sh"), "--apply", "--yes"], capture_output=True,
+        result = subprocess.run(["bash", str(HERE / "branches.sh"), "--choose"], capture_output=True,
                                 text=True, cwd=self.work, env=self.env, stdin=subprocess.DEVNULL)
         self.assertEqual(result.returncode, 1)
         self.assertIn("done", self.local())
@@ -402,12 +542,14 @@ class CleanupWorktreesTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip()
 
-    def worktree(self, name, in_main=True):
-        """A worktree on its own branch. in_main=False gives the branch a commit that main does not have."""
+    def worktree(self, name, in_main=True, commit=True):
+        """A worktree on its own branch with one commit, merged into main unless in_main=False."""
         path = self.root / name
         self.git("worktree", "add", "-q", "-b", name, str(path), "main")
-        if not in_main:
-            self.git("commit", "-q", "--allow-empty", "-m", "work", cwd=path)
+        if commit:
+            self.git("commit", "-q", "--allow-empty", "-m", "work " + name, cwd=path)
+            if in_main:
+                self.git("merge", "-q", "--ff-only", name)
         return path
 
     def run_script(self, *args, cwd=None):
@@ -465,6 +607,30 @@ class CleanupWorktreesTests(unittest.TestCase):
         self.assertTrue(here.exists())
         self.assertFalse(other.exists())
 
+    def test_a_repository_that_uses_master_is_cleaned_too(self):
+        done, open_work = self.worktree("done"), self.worktree("open", in_main=False)
+        self.git("branch", "-m", "main", "master")
+        result = self.run_script("--apply", "--yes")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(done.exists())
+        self.assertTrue(open_work.exists())
+
+    def test_a_new_worktree_without_commits_is_kept(self):
+        fresh = self.worktree("fresh", commit=False)
+        self.run_script("--apply", "--yes")
+        self.assertTrue(fresh.exists())
+        self.assertIn("reason=no-commits-of-its-own", self.log_text())
+
+    def test_ignored_files_keep_a_worktree_unless_they_are_build_output(self):
+        (self.main / ".git/info/exclude").write_text(".env\nnode_modules/\n")
+        secret, built = self.worktree("secret"), self.worktree("built")
+        (secret / ".env").write_text("KEY=1")
+        (built / "node_modules").mkdir()
+        (built / "node_modules/a.js").write_text("x")
+        self.run_script("--apply", "--yes")
+        self.assertTrue((secret / ".env").exists())
+        self.assertFalse(built.exists())
+
     def test_keep_protects_a_worktree_by_folder_name(self):
         keep = self.worktree("keepme")
         self.run_script("--apply", "--yes", "--keep", "keepme")
@@ -500,7 +666,7 @@ class CleanupScheduledTests(unittest.TestCase):
         self.free.write_text("1048576")  # 1 GB
         # Stand-ins for the three scripts: they only record that they ran and print a result line.
         for name, line in (("worktrees.sh", "✅ Removed 2 worktrees. Failed: 0."),
-                           ("branches.sh", "✅ Removed 5 branches. Failed: 0."),
+                           ("branches.sh", "Found 5 branches."),
                            ("xcode.sh", "✅ Removed 7 items, about 3G. Failed: 0.")):
             (self.stubs / name).write_text('#!/bin/bash\necho "%s $*" >> "%s"\necho "%s"\n' % (name, self.calls, line))
         self.set(busy="", idle="9999", xcode_open=False, warning=0, quit_ok=True)
@@ -532,6 +698,8 @@ class CleanupScheduledTests(unittest.TestCase):
 
     def run_script(self, *args, minutes=0):
         env = self.base_env()
+        if "--now" in args:
+            args += ("--yes",)
         return subprocess.run(["bash", str(HERE / "run.sh"), "--repo", str(self.root)] + list(args),
                               capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
 
@@ -559,7 +727,7 @@ class CleanupScheduledTests(unittest.TestCase):
         self.assertLess(called.index("branches.sh"), called.index("xcode.sh --all --days 30 --apply --yes"))
         notes = self.notes_text()
         self.assertIn("MacCleaner started | 1.0 GB free", notes)
-        self.assertIn("Removed 2 worktrees, 5 branches, 7 Xcode items", notes)
+        self.assertIn("Removed 2 worktrees, 7 Xcode items", notes)
         self.assertNotIn("pending_since", self.state())
         self.assertIn("last_success", self.state())
 
@@ -569,6 +737,66 @@ class CleanupScheduledTests(unittest.TestCase):
         stub.write_text('#!/bin/bash\necho 3145728 > "%s"\necho "✅ Removed 1 items, about 2G."\n' % self.free)
         self.run_script("--now")
         self.assertIn("Freed 2.0 GB, 3.0 GB free", self.notes_text())
+
+    def config(self, text):
+        path = self.root / "cleanup.conf"
+        path.write_text(text)
+        self.flags["MC_CONFIG_FILE"] = str(path)
+
+    def by_hand(self, *args, answers=None):
+        return subprocess.run(["bash", str(HERE / "run.sh"), "--repo", str(self.root), "--now"] + list(args),
+                              capture_output=True, text=True, env=self.base_env(), input=answers,
+                              stdin=None if answers is not None else subprocess.DEVNULL)
+
+    def test_running_by_hand_without_a_terminal_or_yes_does_nothing(self):
+        self.assertEqual(self.by_hand().returncode, 1)
+        self.assertEqual(self.called(), "")
+
+    def test_running_by_hand_lists_first_and_stops_at_no(self):
+        out = self.by_hand("--ask", answers="n\n").stdout
+        self.assertIn("Nothing was removed", out)
+        self.assertNotIn("--apply", self.called())
+        self.assertIn("--dry-run", self.called())
+
+    def test_running_by_hand_removes_after_yes(self):
+        self.by_hand("--ask", answers="y\n")
+        self.assertIn("--apply", self.called())
+
+    def test_a_misspelled_setting_skips_its_step_and_says_so(self):
+        for line, skipped in (("BRANCH_SCOPE=lokal", "branches.sh"), ("XCODE_STEPS=derivd-data", "xcode.sh"),
+                              ("XCODE_DAYS=90d", "xcode.sh")):
+            self.calls.unlink() if self.calls.exists() else None
+            self.config(line + "\n")
+            self.run_script("--now")
+            self.assertNotIn(skipped, self.called(), line)
+            self.assertIn("Skipped because of a setting", self.notes_text(), line)
+
+    def test_capitals_and_spaces_in_settings_are_understood(self):
+        self.config("BRANCH_SCOPE = Local \r\nKEEP_BRANCHES=one, two\n")
+        self.run_script("--now")
+        line = [l for l in self.called().splitlines() if "branches.sh" in l][0]
+        self.assertIn("--local", line)
+        self.assertIn("--keep one --keep two", line)
+
+    def test_a_failed_step_is_reported_not_counted_as_success(self):
+        (self.stubs / "xcode.sh").write_text("#!/bin/bash\nexit 1\n")
+        result = self.run_script("--now")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Xcode cleanup failed", self.notes_text())
+
+    def test_branches_are_only_listed_by_a_run(self):
+        self.run_script("--now")
+        line = [l for l in self.called().splitlines() if "branches.sh" in l][0]
+        self.assertIn("--dry-run", line)
+        self.assertNotIn("--apply", line)
+        self.assertIn("5 branches wait for your choice", self.notes_text())
+
+    def test_a_branch_check_that_fails_is_said_in_the_result(self):
+        (self.stubs / "branches.sh").write_text("#!/bin/bash\necho 'gh could not list pull requests'\nexit 1\n")
+        self.run_script("--now")
+        self.assertIn("MacCleaner finished with problems", self.notes_text())
+        self.assertIn("Branches could not be checked", self.notes_text())
+        self.assertNotIn("last_success", self.state())
 
     def test_a_running_build_waits_and_leaves_xcode_alone(self):
         self.set(busy="a build or test is running", xcode_open=True)
@@ -706,10 +934,10 @@ class CleanupScheduledTests(unittest.TestCase):
         self.assertIn("--derived-data --device-support --days 14 --apply --yes", line)
         self.assertNotIn("--all", line)
 
-    def test_a_step_name_with_odd_characters_falls_back_to_all(self):
+    def test_a_step_name_with_odd_characters_skips_the_xcode_step(self):
         self.conf(TASKS="xcode", XCODE_STEPS="derived-data;rm")
         self.run_script("--now")
-        self.assertIn("--all --days 30", self.called())
+        self.assertNotIn("xcode.sh", self.called())
 
     def test_closing_xcode_can_be_turned_off(self):
         self.conf(CLOSE_XCODE="no")
@@ -749,7 +977,7 @@ class CleanupScheduledTests(unittest.TestCase):
         called = self.called()
         self.assertEqual(called.count("worktrees.sh"), 2)
         self.assertEqual(called.count("branches.sh"), 2)
-        self.assertIn("Removed 4 worktrees, 10 branches", self.notes_text())
+        self.assertIn("10 branches wait for your choice", self.notes_text())
 
     def test_a_missing_repository_is_skipped_and_the_rest_still_run(self):
         self.conf(TASKS="worktrees")
@@ -759,7 +987,7 @@ class CleanupScheduledTests(unittest.TestCase):
 
     def test_without_a_repository_the_git_steps_are_skipped(self):
         self.conf(TASKS="worktrees,branches,xcode", REPO="")
-        result = subprocess.run(["bash", str(HERE / "run.sh"), "--now"], capture_output=True, text=True,
+        result = subprocess.run(["bash", str(HERE / "run.sh"), "--now", "--yes"], capture_output=True, text=True,
                                 env=self.base_env(), stdin=subprocess.DEVNULL)
         self.assertIn("No git repository is set", result.stdout)
         self.assertNotIn("worktrees.sh", self.called())
@@ -908,6 +1136,11 @@ class InstallTests(unittest.TestCase):
         self.assertIn("Xcode not found", out)
         self.assertNotIn("xcode", self.config()["TASKS"])
 
+    def test_a_selected_xcode_with_another_name_is_found(self):
+        self.xcode_app.rmdir()
+        self.fake("xcode-select", "echo /Volumes/Tools/Xcode-beta.app/Contents/Developer")
+        self.assertIn("Xcode found", self.run_script("--check").stdout)
+
     def test_check_reports_and_changes_nothing(self):
         result = self.run_script("--check")
         self.assertEqual(result.returncode, 0, result.stdout)
@@ -1010,6 +1243,17 @@ class InstallTests(unittest.TestCase):
     def test_status_shows_the_saved_settings(self):
         self.run_script("--yes")
         self.assertIn("FREQUENCY=weekly", self.run_script("--status").stdout)
+
+    def test_the_installed_command_can_check_configure_and_uninstall(self):
+        self.run_script("--yes")
+        command = str(self.root / "support/bin/maccleaner")
+        for args in (("status",), ("check",), ("configure", "--yes", "--time", "09:00"), ("uninstall",)):
+            result = subprocess.run(["bash", command] + list(args), cwd=self.repo, capture_output=True, text=True,
+                                    env=self.env, stdin=subprocess.DEVNULL)
+            self.assertEqual(result.returncode, 0, (args, result.stdout + result.stderr))
+            if args[0] == "configure":
+                self.assertEqual(self.config()["TIME_OF_DAY"], "09:00")
+        self.assertFalse((self.root / "support").exists())
 
     def test_uninstall_removes_everything_it_installed(self):
         (self.root / "Applications/MacCleaner.app").mkdir(parents=True)

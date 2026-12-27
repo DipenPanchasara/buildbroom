@@ -56,7 +56,7 @@ public struct RunStatus: Equatable {
         return RunStatus(
             phase: phase,
             nextRun: settings.nextRun(after: now, calendar: calendar),
-            lastSuccess: state["last_success"].flatMap(TimeInterval.init).map { Date(timeIntervalSince1970: $0) },
+            lastSuccess: (state["last_run"] ?? state["last_success"]).flatMap(TimeInterval.init).map { Date(timeIntervalSince1970: $0) },
             lastResult: state["last_result"])
     }
 

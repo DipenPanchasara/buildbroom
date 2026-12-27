@@ -8,15 +8,16 @@
 # Usage:
 #   maccleaner branches                  # in a terminal: list, choose, confirm
 #   maccleaner branches --dry-run        # list only, delete nothing
-#   maccleaner branches --apply          # list, then one question to delete all
-#   maccleaner branches --apply --yes    # delete all, no questions (automation)
 #   maccleaner branches --local          # local branches only
 #   maccleaner branches --remote         # remote branches only
 #   maccleaner branches --keep "release/1.0"   # protect one more branch name
 #   maccleaner branches --history        # show the log path and its last lines
 #
-# Without a terminal (a pipe, a scheduled job) it only lists, unless --apply --yes.
+# A branch is deleted only when you pick it. --apply and --yes never delete the whole list
+# on their own, and without a terminal the script only lists.
 # --choose reads your choice from standard input even when it is not a terminal.
+# For the menu bar app: --list prints one branch per line (scope, name, sha, pull request,
+# age in days, tab separated), and --pick <scope>:<name>:<sha> deletes exactly that branch.
 #
 # At the "Choose" question you can type: all, none, item numbers (1,3,5-8), or a
 # step name (local, remote). Mix them with commas, for example: local,12,14-16
@@ -27,8 +28,8 @@
 #     (a branch with new commits after the merge is kept)
 #   - no open pull request uses it, or is based on it
 #
-# Never touched: main, master, develop, the remote's default branch, the branch you
-# have checked out, branches checked out in another worktree, and --keep names.
+# Never touched: main, master, develop, trunk, staging, production, release and
+# release/*, gh-pages, the remote's default branch, the branch you have checked out, branches checked out in another worktree, and --keep names.
 # Nothing is force-pushed. A deleted branch can be restored from the sha in the log:
 #   git branch <name> <sha>
 #
@@ -43,11 +44,14 @@ APPLY=false
 ASSUME_YES=false
 LIST_ONLY=false
 CHOOSE=false
+MACHINE_LIST=false
+PICKS=$'\n'
 SHOW_HISTORY=false
 FETCH=true
 DO_LOCAL=false
 DO_REMOTE=false
-KEEP_NAMES=(main master develop)
+# Shared branches are never offered for deletion. Names may use * (release/*).
+KEEP_NAMES=(main master develop development trunk staging stage production prod release "release/*" "releases/*" gh-pages)
 
 # The log folder and the pull request table can be replaced for the script's own tests.
 LOG_DIR="${MC_CLEANUP_LOG_DIR:-$HOME/Library/Logs/MacCleaner}"
@@ -76,6 +80,8 @@ while [[ $# -gt 0 ]]; do
         --yes|-y) ASSUME_YES=true; shift ;;
         --dry-run) LIST_ONLY=true; shift ;;
         --choose) CHOOSE=true; shift ;;
+        --list) MACHINE_LIST=true; LIST_ONLY=true; shift ;;
+        --pick) PICKS="$PICKS${2:-}"$'\n'; shift 2 ;;
         --local) DO_LOCAL=true; shift ;;
         --remote) DO_REMOTE=true; shift ;;
         --keep) KEEP_NAMES+=("${2:-}"); shift 2 ;;
@@ -97,19 +103,23 @@ if [ "$DO_LOCAL$DO_REMOTE" = "falsefalse" ]; then DO_LOCAL=true; DO_REMOTE=true;
 
 # How this run behaves. Deleting always needs a choice or an explicit --apply.
 if [ "$LIST_ONLY" = true ]; then MODE="dry-run"
+elif [ "$PICKS" != $'\n' ]; then MODE="picked"
 elif [ "$CHOOSE" = true ]; then MODE="interactive"
-elif [ "$APPLY" = true ]; then MODE="apply"
 elif [ -t 0 ]; then MODE="interactive"
 else MODE="dry-run"
 fi
 
-if [ "$MODE" = "apply" ] && [ "$ASSUME_YES" != true ] && [ ! -t 0 ]; then
-    echo "❌ --apply needs a terminal to ask first. Add --yes to skip the question."
+if [ "$APPLY" = true ] && [ "$MODE" = "dry-run" ] && [ "$LIST_ONLY" != true ]; then
+    echo "❌ Branches are deleted only when you pick them. Run this in a terminal."
     exit 1
 fi
+# With --list, only the rows go to standard output; everything else is a note on standard error.
+[ "$MACHINE_LIST" = true ] && exec 3>&1 1>&2
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "❌ Run this inside a git repository."; exit 1; }
 cd "$ROOT" || exit 1
+# A clone whose only remote has another name is cleaned against that remote.
+if ! git remote get-url "$REMOTE" >/dev/null 2>&1 && [ "$(git remote | wc -l | tr -d ' ')" = "1" ]; then REMOTE="$(git remote)"; fi
 
 # We do not delete anything we cannot write down, so the log must be writable.
 if ! mkdir -p "$LOG_DIR" || ! touch "$LOG_FILE"; then
@@ -148,7 +158,10 @@ load_pull_requests() {
 
 is_protected() {
     local name="$1" keep
-    for keep in "${KEEP_NAMES[@]}"; do [ "$name" = "$keep" ] && return 0; done
+    for keep in "${KEEP_NAMES[@]}"; do
+        # Unquoted on purpose: the protected name may be a pattern.
+        case "$name" in $keep) return 0 ;; esac
+    done
     [ -n "$DEFAULT_BRANCH" ] && [ "$name" = "$DEFAULT_BRANCH" ] && return 0
     return 1
 }
@@ -392,7 +405,7 @@ CURRENT="$(git symbolic-ref --short -q HEAD 2>/dev/null)"
 WORKTREE_BRANCHES=$'\n'"$(git worktree list --porcelain 2>/dev/null | awk '/^branch / { sub("refs/heads/", "", $2); print $2 }')"$'\n'
 DEFAULT_BRANCH="$(git symbolic-ref --short -q "refs/remotes/$REMOTE/HEAD" 2>/dev/null)"
 DEFAULT_BRANCH="${DEFAULT_BRANCH#$REMOTE/}"
-for BASE_REF in "refs/remotes/$REMOTE/${DEFAULT_BRANCH:-main}" "refs/remotes/$REMOTE/main" "refs/heads/main"; do
+for BASE_REF in "refs/remotes/$REMOTE/${DEFAULT_BRANCH:-main}" "refs/remotes/$REMOTE/main" "refs/remotes/$REMOTE/master" "refs/heads/main" "refs/heads/master"; do
     git rev-parse --verify -q "$BASE_REF" >/dev/null 2>&1 && break
     BASE_REF=""
 done
@@ -407,7 +420,13 @@ log "action=STEP name=base status=ok base=${BASE_REF#refs/} current=\"$CURRENT\"
 
 if [ "$N_PLAN" -eq 0 ]; then
     log "action=RUN status=finished items=0 failed=0 planned=0"
-    echo ""; echo "✅ Nothing to clean up."
+    echo ""; echo "✅ Nothing to clean up."; [ "$MODE" = "picked" ] && echo "The picked branches are gone or have changed."
+    exit 0
+fi
+
+if [ "$MACHINE_LIST" = true ]; then
+    awk -F'\t' -v OFS='\t' '{ print $2, $3, $4, $6, $7 }' "$PLAN_FILE" >&3
+    log "action=RUN status=finished items=0 failed=0 planned=$N_PLAN"
     exit 0
 fi
 
@@ -417,13 +436,16 @@ echo "Found $N_PLAN branches."
 case "$MODE" in
     dry-run)
         log "action=RUN status=finished items=0 failed=0 planned=$N_PLAN"
-        echo "ℹ️  Nothing was deleted. Run in a terminal to choose branches, or add --apply."
+        echo "ℹ️  Nothing was deleted. Run maccleaner branches in a terminal to choose."
         echo "Log: $LOG_FILE"
         exit 0 ;;
-    apply)
-        parse_selection all
-        echo ""
-        confirm "Delete all $N_PLAN branches?" || SELECTED="," ;;
+    picked)
+        # Only an exact match of scope, name and commit counts, so a branch that moved is left alone.
+        SELECTED=","
+        while IFS=$'\t' read -r n scope name sha rest; do
+            case "$PICKS" in *$'\n'"$scope:$name:$sha"$'\n'*) SELECTED="$SELECTED$n," ;; esac
+        done < "$PLAN_FILE"
+        log "action=SELECTION status=picked selected=$(count_selected)" ;;
     interactive)
         echo ""
         choose_items
