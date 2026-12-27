@@ -178,12 +178,12 @@ react_native_sample() {
     for cache in "${TMPDIR%/}"/metro-* "${TMPDIR%/}"/haste-map-*; do [ -d "$cache" ] && age "$cache"; done
     ls -d "${TMPDIR%/}"/*metro* "${TMPDIR%/}"/*haste* 2>/dev/null || echo "(no Metro caches in $TMPDIR)"
     clean react-native --projects "$WORK/code" --dry-run
-    says "$OUT" "Sample/ios/build"
+    says "$OUT" "Sample/ios/build/Build"
     says "$OUT" "Sample/android/app/build"
-    there "$app/ios/build"
+    there "$app/ios/build/Build" "$app/ios/build/generated"
     clean react-native --projects "$WORK/code" --apply --yes
-    gone "$app/ios/build" "$app/android/app/build"
-    there "$app/node_modules" "$app/ios/Pods" "$app/App.tsx" "$app/package-lock.json"
+    gone "$app/ios/build/Build" "$app/android/app/build"
+    there "$app/ios/build/generated" "$app/node_modules" "$app/ios/Pods" "$app/App.tsx" "$app/package-lock.json"
     [ -z "$(git -C "$app" status --porcelain)" ] || { git -C "$app" status --short; fail "the cleanup changed tracked files"; }
 
     step "Both platforms still build, without reinstalling anything"
