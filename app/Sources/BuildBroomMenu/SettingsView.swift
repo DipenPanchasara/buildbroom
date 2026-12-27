@@ -14,6 +14,7 @@ struct SettingsView: View {
                 tasksSection
                 if model.settings.tasks.contains(.worktrees) || model.settings.tasks.contains(.branches) { repositoriesSection }
                 if model.settings.tasks.contains(.xcode) { xcodeSection }
+                if model.settings.tasks.contains(.android) { androidSection }
                 noticesSection
                 timingSection
             }
@@ -56,6 +57,7 @@ struct SettingsView: View {
             Toggle("Git worktrees whose branch is already in main", isOn: taskBinding(.worktrees))
             Toggle("Merged branches (listed; you choose which to delete)", isOn: taskBinding(.branches))
             Toggle("Xcode leftovers (DerivedData, device symbols, caches)", isOn: taskBinding(.xcode))
+            Toggle("Android leftovers (Gradle versions and caches)", isOn: taskBinding(.android))
         }
     }
 
@@ -106,6 +108,30 @@ struct SettingsView: View {
             }
             TextField("Never remove these simulators", text: $model.settings.keepSimulators, prompt: Text("iPhone 17 Pro"))
         }
+    }
+
+    private var androidSection: some View {
+        Section("Android") {
+            ForEach(CleanerSettings.AndroidStep.allCases) { step in
+                Toggle(androidTitle(step), isOn: androidBinding(step))
+            }
+            Stepper("Older than \(model.settings.androidDays) days", value: $model.settings.androidDays, in: 0...365)
+            TextField("Never remove these emulators", text: $model.settings.keepEmulators, prompt: Text("Pixel_9"))
+        }
+    }
+
+    private func androidTitle(_ step: CleanerSettings.AndroidStep) -> String {
+        switch step {
+        case .gradle: return "Old Gradle versions and caches"
+        case .studioCaches: return "Caches of older Android Studio versions"
+        case .emulators: return "Unused emulators, with the apps and data on them"
+        case .systemImages: return "System images no emulator uses"
+        }
+    }
+
+    private func androidBinding(_ step: CleanerSettings.AndroidStep) -> Binding<Bool> {
+        Binding(get: { model.settings.androidSteps.contains(step) },
+                set: { if $0 { model.settings.androidSteps.insert(step) } else { model.settings.androidSteps.remove(step) } })
     }
 
     private var noticesSection: some View {

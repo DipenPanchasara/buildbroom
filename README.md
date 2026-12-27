@@ -2,7 +2,7 @@
 
 <h1 align="center">BuildBroom</h1>
 <p align="center"><b>Disk cleanup for app developers on a Mac</b></p>
-<p align="center">iOS and Xcode today. Android, Flutter and React Native are planned.</p>
+<p align="center">iOS and Xcode, with Android (new, not yet tried on a real project). Flutter and React Native are planned.</p>
 
 BuildBroom removes what piles up on a developer Mac: old DerivedData, unused simulators, old device symbols, package caches and merged git worktrees. It lists merged branches so you can pick which to delete. It runs on your schedule, from the menu bar or the Terminal.
 
@@ -25,6 +25,25 @@ BuildBroom removes what piles up on a developer Mac: old DerivedData, unused sim
 ![The warning before Xcode closes](docs/screenshots/warning.png)
 
 ![History of past runs](docs/screenshots/history.png)
+
+## Android
+
+Off until you turn it on, in **Settings** or `buildbroom configure`. See what it would remove first:
+
+```bash
+buildbroom android --dry-run --steps all
+```
+
+It is new: it is covered by tests but has not yet been tried on a real Android project. The sizes and reasons in the list are the thing to check.
+
+| Item | Removed only when | Step on by default |
+|---|---|---|
+| Gradle version and its cache | Not used for 30 days | Yes |
+| Older Android Studio `caches` and `index` | A newer version is installed. Local history stays | Yes |
+| Emulator, **with its apps and data** | Not used for 30 days and not in `KEEP_EMULATORS` | No |
+| System image | No emulator uses it and it is older than 30 days | No |
+
+Never removed: your projects, SDK platforms, build tools, the NDK, downloaded dependencies, signing keys and adb keys. A step is skipped while Gradle, Android Studio or an emulator it affects is running.
 
 ## The rules
 
@@ -107,6 +126,7 @@ The menu bar shows the same broom as the app icon. From left: ready, paused, wai
 | `buildbroom run --dry-run` / `--now` | List only, or list, ask and clean |
 | `buildbroom pause` / `resume` | Stop and restart the schedule |
 | `buildbroom worktrees`, `branches`, `xcode` | One cleanup on its own (`--help` for options) |
+| `buildbroom android` | Android cleanup on its own (`--help` for steps) |
 | `buildbroom history` | What past runs removed and how much. `buildbroom history 1` lists the newest run |
 | `buildbroom logs` / `uninstall` | Open the logs, or remove BuildBroom |
 

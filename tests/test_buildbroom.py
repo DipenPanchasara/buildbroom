@@ -1055,6 +1055,111 @@ class CleanupScheduledTests(unittest.TestCase):
         self.assertIn("last_success", self.run_script("--status").stdout)
 
 
+class CleanupAndroidTests(unittest.TestCase):
+    """android.sh: lists first, keeps what is used or cannot be judged, and removes only after yes."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.home = self.root / "home"
+        self.gradle = self.home / ".gradle"
+        self.sdk = self.home / "Library/Android/sdk"
+        self.avd = self.home / ".android/avd"
+        self.studio = self.home / "Library/Caches/Google"
+        self.logs = self.root / "logs"
+        self.home.mkdir()
+
+    def folder(self, path, days_old=90):
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "data.bin").write_bytes(b"x" * 2048)
+        stamp = time.time() - days_old * 86400
+        for item in [path / "data.bin", path, *path.glob("**/*")]:
+            os.utime(item, (stamp, stamp))
+        return path
+
+    def emulator(self, name, image, days_old=90):
+        path = self.avd / (name + ".avd")
+        path.mkdir(parents=True)
+        (path / "config.ini").write_text("image.sysdir.1=system-images/%s/\n" % image if image else "hw.cpu=arm\n")
+        (self.avd / (name + ".ini")).write_text("path=%s\n" % path)
+        return self.folder(path, days_old)
+
+    def run_script(self, *args, running=""):
+        env = {"HOME": str(self.home), "PATH": "/usr/bin:/bin", "BB_CLEANUP_LOG_DIR": str(self.logs),
+               "BB_ANDROID_RUNNING": running}
+        return subprocess.run(["bash", str(HERE / "android.sh"), *args], env=env, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL)
+
+    def apply(self, *args, **kwargs):
+        done = self.run_script("--apply", "--yes", *args, **kwargs)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout
+
+    def test_nothing_goes_without_yes(self):
+        old = self.folder(self.gradle / "caches/8.1")
+        self.assertIn("Gradle cache 8.1", self.run_script("--dry-run").stdout)
+        self.run_script()
+        self.assertEqual(self.run_script("--apply").returncode, 1)
+        self.assertTrue(old.exists())
+
+    def test_old_gradle_goes_and_used_versions_and_dependencies_stay(self):
+        old = self.folder(self.gradle / "caches/8.1")
+        old_dist = self.folder(self.gradle / "wrapper/dists/gradle-8.1-bin")
+        used = self.folder(self.gradle / "caches/8.9", days_old=1)
+        used_dist = self.folder(self.gradle / "wrapper/dists/gradle-8.9-all")
+        modules = self.folder(self.gradle / "caches/modules-2")
+        self.apply()
+        self.assertFalse(old.exists() or old_dist.exists())
+        for path in (used, used_dist, modules):
+            self.assertTrue(path.exists(), path)
+        self.assertIn("gradle-wrapper", (self.logs / "history.tsv").read_text())
+
+    def test_emulators_and_images_are_off_by_default(self):
+        phone = self.emulator("Pixel_4", "android-30/google_apis/arm64-v8a")
+        image = self.folder(self.sdk / "system-images/android-28/default/arm64-v8a")
+        self.apply()
+        self.assertTrue(phone.exists() and image.exists())
+
+    def test_unused_emulators_go_but_kept_and_recent_ones_stay(self):
+        old = self.emulator("Old", "android-30/google_apis/arm64-v8a")
+        kept = self.emulator("Kept", "android-30/google_apis/arm64-v8a")
+        recent = self.emulator("Recent", "android-30/google_apis/arm64-v8a", days_old=2)
+        self.apply("--steps", "emulators", "--keep", "Kept")
+        self.assertFalse(old.exists())
+        self.assertFalse((self.avd / "Old.ini").exists())
+        self.assertTrue(kept.exists() and recent.exists())
+
+    def test_an_image_in_use_stays_and_an_unused_one_goes(self):
+        self.emulator("Phone", "android-34/google_apis/arm64-v8a")
+        used = self.folder(self.sdk / "system-images/android-34/google_apis/arm64-v8a")
+        unused = self.folder(self.sdk / "system-images/android-28/default/arm64-v8a")
+        platform = self.folder(self.sdk / "platforms/android-28")
+        self.apply("--steps", "system-images")
+        self.assertFalse(unused.exists())
+        self.assertTrue(used.exists() and platform.exists())
+
+    def test_no_image_goes_when_an_emulator_cannot_be_read(self):
+        self.emulator("Broken", None)
+        image = self.folder(self.sdk / "system-images/android-28/default/arm64-v8a")
+        self.assertIn("cannot tell which image", self.apply("--steps", "system-images"))
+        self.assertTrue(image.exists())
+
+    def test_what_is_running_is_left_alone(self):
+        cache = self.folder(self.gradle / "caches/8.1")
+        phone = self.emulator("Old", "android-30/google_apis/arm64-v8a")
+        self.apply("--steps", "all", running="gradle emulator")
+        self.assertTrue(cache.exists() and phone.exists())
+
+    def test_only_rebuildable_parts_of_older_android_studio_go(self):
+        old = self.studio / "AndroidStudio2025.1"
+        caches = self.folder(old / "caches")
+        history = self.folder(old / "LocalHistory")
+        newest = self.folder(self.studio / "AndroidStudio2026.1/caches")
+        self.apply("--steps", "studio-caches")
+        self.assertFalse(caches.exists())
+        self.assertTrue(history.exists() and newest.exists())
+
+
 class NotifyTests(unittest.TestCase):
     """notify.sh: the app sends the notification when it can, otherwise a script notification does."""
 

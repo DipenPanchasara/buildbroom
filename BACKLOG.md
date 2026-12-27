@@ -11,7 +11,7 @@ Updated after each piece of work. Status: **Done**, **In review** (in an open pu
 | 3 | Run summary and history | Done | Terminal and menu bar app |
 | 4 | Rename to a cross-platform name | Done | BuildBroom |
 | 5 | Show the app icon on notifications | Done | Falls back to Script Editor without the app |
-| 6 | Android support | Next | After the notification icon |
+| 6 | Android support | In review | Needs a try on a real Android project before it counts as working |
 | 7 | Flutter support | Planned | Starts when Android works |
 | 8 | React Native support | Planned | Starts when Flutter works |
 
