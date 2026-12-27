@@ -79,6 +79,10 @@ xcsweep run --dry-run
 
 ## Menu bar
 
+The menu bar shows the same broom as the app icon. From left: ready, paused, waiting and not set up.
+
+<img src="docs/screenshots/menu-bar.png" width="250" alt="Menu bar icon states">
+
 | Menu item | What it does |
 |---|---|
 | Run Now… | Shows what would be removed, then **Clean Now** |

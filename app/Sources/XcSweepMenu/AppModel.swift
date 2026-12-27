@@ -47,16 +47,6 @@ final class AppModel: ObservableObject {
     var isSetUp: Bool { status.phase != .notSetUp }
     var isPaused: Bool { status.phase == .paused }
 
-    /// The menu bar symbol: it changes when paused or waiting.
-    var iconName: String {
-        switch status.phase {
-        case .paused: return "pause.circle"
-        case .waiting: return "clock"
-        case .notSetUp: return "questionmark.circle"
-        case .idle: return "sparkles"
-        }
-    }
-
     // MARK: Actions
 
     /// Run Now starts with the list of what would go; nothing is removed until "Clean Now".
