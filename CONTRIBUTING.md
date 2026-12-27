@@ -12,17 +12,21 @@ git config core.hooksPath .githooks
 git config commit.template .gitmessage
 ```
 
-## Run the tests
+## Check your change
 
 ```bash
-python3 -m unittest discover -s tests
+scripts/check.sh
 ```
+
+It checks file style, lints the shell scripts and Swift code, and runs all tests. GitHub runs the same script on every pull request. The tests work on temporary folders and fake tools, and never clean your Mac.
+
+The lint tools are optional on your Mac (a missing one is skipped) and required on GitHub:
 
 ```bash
-cd app && swift test
+brew install shellcheck swiftlint
 ```
 
-The tests work on temporary folders and fake tools. They never clean your Mac.
+If you ran the setup commands above, the checks also run before each `git push`. Skip once with `git push --no-verify`.
 
 ## Commits and pull requests
 

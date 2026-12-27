@@ -231,7 +231,7 @@ show_warning() {
 }
 
 quit_xcode() {
-    local i app
+    local app
     if [ -n "$XCODE_QUIT_CMD" ]; then $XCODE_QUIT_CMD
     else
         # Ask every open copy by its path: Xcode-beta.app or Xcode_26.app is not called "Xcode".
@@ -239,7 +239,7 @@ quit_xcode() {
             osascript -e 'on run argv' -e 'tell application (item 1 of argv) to quit' -e 'end run' "$app" >/dev/null 2>&1 </dev/null
         done
     fi
-    for i in $(seq 1 "$QUIT_WAIT"); do xcode_open || return 0; sleep 1; done
+    for _ in $(seq 1 "$QUIT_WAIT"); do xcode_open || return 0; sleep 1; done
     return 1
 }
 

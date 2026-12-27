@@ -20,8 +20,9 @@ struct BranchReviewView: View {
                             Text(repository).font(.subheadline.bold()).lineLimit(1).truncationMode(.middle).padding(.top, 6)
                             ForEach(rows) { branch in
                                 Toggle(isOn: binding(branch)) {
+                                    let place = branch.scope == .remote ? "on GitHub" : "on this Mac"
                                     Text(branch.name)
-                                    + Text("   \(branch.scope == .remote ? "on GitHub" : "on this Mac") · PR #\(branch.pullRequest) · \(branch.ageDays) days old")
+                                    + Text("   \(place) · PR #\(branch.pullRequest) · \(branch.ageDays) days old")
                                         .foregroundColor(.secondary)
                                 }
                                 .toggleStyle(.checkbox)

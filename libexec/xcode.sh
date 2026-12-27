@@ -64,6 +64,7 @@ done
 # Xcode can keep DerivedData somewhere else (Settings > Locations). A location relative to
 # each project has no single folder to clean, so only a full path is used.
 CUSTOM_DERIVED="${XS_CUSTOM_DERIVED_DATA-$(defaults read com.apple.dt.Xcode IDECustomDerivedDataLocation 2>/dev/null)}"
+# shellcheck disable=SC2088  # a literal ~ stored by Xcode is matched here
 case "$CUSTOM_DERIVED" in "~/"*) CUSTOM_DERIVED="$HOME/${CUSTOM_DERIVED#\~/}" ;; esac
 while [ "${CUSTOM_DERIVED%/}" != "$CUSTOM_DERIVED" ]; do CUSTOM_DERIVED="${CUSTOM_DERIVED%/}"; done
 case "$CUSTOM_DERIVED" in

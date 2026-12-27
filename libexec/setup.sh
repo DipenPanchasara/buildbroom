@@ -80,6 +80,7 @@ NOTIFY=yes; REPO=""; KEEP_SIMULATORS=""
 setting() { OPT_SET="$OPT_SET$1,"; }
 given() { case "$OPT_SET" in *",$1,"*) return 0 ;; esac; return 1; }
 
+# shellcheck disable=SC2034  # some settings are only read through their names
 while [[ $# -gt 0 ]]; do
     case $1 in
         --check) ACTION="check"; shift ;;
@@ -355,6 +356,7 @@ clean_path() {
     p="${p#"${p%%[![:space:]]*}"}"; p="${p%"${p##*[![:space:]]}"}"
     case "$p" in \'*\') p="${p#\'}"; p="${p%\'}" ;; \"*\") p="${p#\"}"; p="${p%\"}" ;; esac
     p="$(printf '%s' "$p" | sed 's/\\\(.\)/\1/g')"
+    # shellcheck disable=SC2088  # a literal ~ typed by the user is matched here
     case "$p" in "~") p="$HOME" ;; "~/"*) p="$HOME/${p#\~/}" ;; esac
     printf '%s' "${p%/}"
 }

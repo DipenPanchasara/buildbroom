@@ -30,6 +30,7 @@ No UI change: write "No visual change" and delete the table. -->
 |---|---|
 |  |  |
 
+<!-- Run scripts/check.sh before you open the pull request. -->
 **Tests:** <!-- Tests ran: paste the real result lines in a code block, 12 lines at most, copied from the test output
 ("✔ Test run with N tests ... passed", "Executed N tests, with 0 failures"). No commands, branch names or notes,
 and never the whole log. Tests did not run: write "not run" and why. -->
