@@ -1504,6 +1504,12 @@ class InstallTests(unittest.TestCase):
         self.fake("xcode-select", "echo /Volumes/Tools/Xcode-beta.app/Contents/Developer")
         self.assertIn("Xcode found", self.run_script("--check").stdout)
 
+    def test_check_says_how_to_fix_what_is_missing(self):
+        self.xcode_app.rmdir()
+        out = self.run_script("--check").stdout
+        self.assertIn("To fix: install Xcode from the App Store", out)
+        self.assertIn("To fix: buildbroom setup", out)
+
     def test_check_reports_and_changes_nothing(self):
         result = self.run_script("--check")
         self.assertEqual(result.returncode, 0, result.stdout)
