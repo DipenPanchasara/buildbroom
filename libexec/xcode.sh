@@ -300,7 +300,7 @@ plan_derived_data_in() {
         d="${d%/}"; [ -d "$d" ] || continue
         base="$(basename "$d")"
         # Project folders are named <Name>-<28 letters>. The module caches are not.
-        echo "$base" | grep -Eq '^.+-[a-z]{28}$' || continue
+        echo "$base" | grep -E '^.+-[a-z]{28}$' >/dev/null || continue
         mtime="$(newest_mtime "$d")"; age="$(age_days "${mtime:-0}")"
         # Folders with the same name can belong to different worktrees or clones, so age alone decides.
         if [ "$age" -gt "$DAYS" ]; then

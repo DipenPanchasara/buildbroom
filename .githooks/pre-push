@@ -1,3 +1,4 @@
 #!/bin/sh
-# Runs the same checks as GitHub. Skip once with: git push --no-verify
-exec "$(git rev-parse --show-toplevel)/scripts/check.sh"
+# Runs the same checks as GitHub, and fails if a lint tool is missing.
+# Skip once with: git push --no-verify
+exec "$(git rev-parse --show-toplevel)/scripts/check.sh" --require-tools

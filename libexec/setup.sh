@@ -204,7 +204,7 @@ find_xcode() {
     local app
     if [ -n "${BB_XCODE_APP:-}" ]; then [ -d "$BB_XCODE_APP" ] && return 0
     else for app in /Applications/Xcode*.app "$HOME"/Applications/Xcode*.app; do [ -d "$app/Contents/Developer" ] && return 0; done; fi
-    has xcode-select && xcode-select -p 2>/dev/null | grep -q '\.app/Contents/Developer'
+    has xcode-select && xcode-select -p 2>/dev/null | grep '\.app/Contents/Developer' >/dev/null
 }
 
 # " (2 copies: Xcode, Xcode-beta)" when more than one is in the Applications folders.

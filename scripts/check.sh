@@ -7,7 +7,8 @@
 #   scripts/check.sh swift         Swift lint
 #   scripts/check.sh tests         script and app tests
 #
-# A missing lint tool is skipped with a note. With --require-tools (used on GitHub) it fails.
+# A missing lint tool is skipped with a note. With --require-tools (used on GitHub
+# and by the pre-push hook) it fails.
 #   brew install shellcheck swiftlint
 
 set -uo pipefail
