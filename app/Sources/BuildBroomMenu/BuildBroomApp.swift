@@ -169,7 +169,7 @@ enum Main {
             2)     890M  iPad Air [iOS-26-0]  (unused-96d)
 
         🗂  DerivedData (not used for 30 days)
-            3)     2.4G  WeatherApp-abcdefghijklmnopqrstuvwxyzab  (unused-41d)
+            3)     2.4G  SampleApp-abcdefghijklmnopqrstuvwxyzab  (unused-41d)
 
         📲 Device symbols (older system versions of the same device)
             4)     5.1G  iPhone15,4 26.1 (23B82)  (older-os-version)
@@ -189,7 +189,7 @@ enum Main {
         1797762601\ta\tsimulator\t911360\tiPad Air [iOS-26-0]
         1798367400\tb\trun\t0\tscheduled
         1798367401\tb\tsimulator\t1258291\tiPhone 15 [iOS-18-2]
-        1798367402\tb\tderived-data\t2516582\tWeatherApp-abcdefghijklmnopqrstuvwxyzab
+        1798367402\tb\tderived-data\t2516582\tSampleApp-abcdefghijklmnopqrstuvwxyzab
         1798367403\tb\tdevice-support\t5347737\tiPhone15,4 26.1 (23B82)
         1798367404\tb\tworktree\t184320\tfix-login
         """)
@@ -221,6 +221,7 @@ enum Main {
 
     @MainActor
     static func render(_ view: some View, width: Int, height: Int, to path: String) {
+        NSApplication.shared.appearance = NSAppearance(named: .aqua)   // the same picture in dark mode
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
