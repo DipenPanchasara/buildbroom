@@ -27,6 +27,8 @@ public struct CleanerSettings: Equatable {
         case deviceSupport = "device-support"
         case spmCache = "spm-cache"
         case compilerCaches = "compiler-caches"
+        case documentationCache = "documentation-cache"
+        case xcodeLogs = "xcode-logs"
         public var id: String { rawValue }
     }
     /// The steps of the Android cleanup, named as `buildbroom android` names them.

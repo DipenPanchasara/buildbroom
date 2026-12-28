@@ -14,7 +14,8 @@ Updated after each piece of work. Status: **Done**, **In review** (in an open pu
 | 6 | Android support | Done | Merged. Passes with a sample app on GitHub; not yet tried on a real project |
 | 7 | Flutter support | Done | Merged. Passes with a sample app on GitHub; not yet tried on a real project |
 | 8 | React Native support | Done | Merged. Passes with a sample app on GitHub; not yet tried on a real project |
-| 9 | Choose what to clean, item by item | In review | Tested with sample data. The window has not been clicked through by hand |
+| 9 | Choose what to clean, item by item | Done | [Pull request 16](https://github.com/DipenPanchasara/buildbroom/pull/16). The window has not been clicked through by hand |
+| 10 | Clean the documentation cache and old Xcode logs | In review | Tested with sample data only. Archives are not included |
 
 A platform counts as working when its cleanup lists before it deletes, has tests for what it keeps, and has been tried on a real project.
 

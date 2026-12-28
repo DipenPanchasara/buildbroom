@@ -17,6 +17,8 @@ enum RenderChoose {
             "derived-data\t2516582\tunused-41d\tWeatherApp\t/Users/me/Projects/Weather/WeatherApp.xcodeproj\tA",
             "derived-data\t1782579\tunused-77d\tNotes\t/Users/me/Projects/Notes/Notes.xcworkspace\tB",
             "device-support\t5347737\tolder-os-version\tiPhone15,4 26.1 (23B82)\t/Users/me/Library/Developer/Xcode/iOS DeviceSupport\tC",
+            "documentation-cache\t1048576\tolder-version-unused-64d\tDocumentation for Xcode 26.3\t/Users/me/Library/Developer/Xcode/DocumentationCache\tF",
+            "xcode-logs\t30720\tolder-version-unused-400d\tDevice logs of Xcode 11.3\t/Users/me/Library/Developer/Xcode/iOS Device Logs\tG",
             "worktree\t184320\tmerged-and-clean\tfix-login\t/Users/me/Projects/App-fix-login\tD",
             "rn-dependencies\t655360\tunused-88d\tShop/node_modules\t/Users/me/Projects/Shop/node_modules\tE"
         ]

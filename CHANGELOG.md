@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Xcode cleanup: the documentation cache and device logs of older Xcode versions. If your Xcode steps are set to everything, scheduled runs now include both.
 - Choose What to Clean: a screen that lists every item by type, and deletes only what you tick.
 - Check Setup says how to fix each problem it finds.
 - The menu shows the app's version and the commit it was built from.

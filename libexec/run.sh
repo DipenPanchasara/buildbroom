@@ -41,7 +41,8 @@
 #   RN_STEPS=build,metro-cache   or all, dependencies, package-caches      RN_DAYS=30
 #   BRANCH_SCOPE=both                  local | remote | both
 #   KEEP_BRANCHES=a,b  KEEP_WORKTREES=c   names to protect
-#   XCODE_STEPS=all                    all | default | simulators,derived-data,device-support,spm-cache,compiler-caches
+#   XCODE_STEPS=all                    all | default | simulators,derived-data,device-support,spm-cache,compiler-caches,
+#                                      documentation-cache,xcode-logs
 #   XCODE_DAYS=30                      age limit for old DerivedData and unused simulators
 #   CLOSE_XCODE=yes                    no: the Xcode step waits while Xcode is open
 #   WARNING=fullscreen                 fullscreen | notification | none (before Xcode closes)
@@ -168,7 +169,7 @@ case "$BRANCH_SCOPE" in local|remote|both) ;; *) invalid "BRANCH_SCOPE=$BRANCH_S
 case "$XCODE_STEPS" in
     all|default) ;;
     *) for step in ${XCODE_STEPS//,/ }; do
-           case "$step" in simulators|derived-data|device-support|spm-cache|compiler-caches) ;;
+           case "$step" in simulators|derived-data|device-support|spm-cache|compiler-caches|documentation-cache|xcode-logs) ;;
            *) invalid "XCODE_STEPS has an unknown step" xcode; break ;; esac
        done ;;
 esac

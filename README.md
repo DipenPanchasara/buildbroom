@@ -4,7 +4,7 @@
 <p align="center"><b>Disk cleanup for app developers on a Mac</b></p>
 <p align="center">iOS and Xcode, with Android, Flutter and React Native (new, not yet tried on real projects).</p>
 
-BuildBroom removes what piles up on a developer Mac: old DerivedData, unused simulators, old device symbols, package caches and merged git worktrees. It lists merged branches so you can pick which to delete. It runs on your schedule, from the menu bar or the Terminal.
+BuildBroom removes what piles up on a developer Mac: old DerivedData, unused simulators, old device symbols, package caches, documentation and logs of older Xcode versions, and merged git worktrees. It lists merged branches so you can pick which to delete. It runs on your schedule, from the menu bar or the Terminal.
 
 ![What a run would remove](docs/screenshots/preview.png)
 
@@ -105,6 +105,8 @@ Read these before you install. BuildBroom deletes files **permanently**: they do
 | Simulator and its data | Shut down and not used for 30 days | Removes without asking |
 | Device symbols | A newer system version exists for the same device model | Removes without asking |
 | Compiler caches | Every time this step is on. Xcode rebuilds them | Removes without asking |
+| Documentation cache of an Xcode version | A newer version's cache exists and it was not used for 30 days. Xcode downloads it again if needed | Removes without asking |
+| Device logs of an Xcode version (`iOS Device Logs`) | A newer version's logs exist and they were not used for 30 days. **They cannot be restored** | Removes without asking |
 | Swift package downloads | Every time this step is on. Xcode downloads them again | Removes without asking |
 | Git worktree | **All** of the points below are true | Removes without asking |
 | Git branch (local or GitHub) | **You pick it** and a merged pull request ends at it | Only counts them |
@@ -114,7 +116,8 @@ A worktree is removed only when its branch is in the main branch, a commit was m
 ### What is never removed
 
 - Your source code outside the worktrees described above, and the main checkout of a repository.
-- Xcode itself, simulator runtimes, Archives and booted simulators.
+- Xcode itself, simulator runtimes, Archives, booted simulators, and the crash reports in Xcode's `DeviceLogs` folder.
+- The documentation cache and device logs of the newest Xcode version, and anything in those folders without a version in its name.
 - A new worktree with no commits, or one holding a file such as `.env`.
 - Branches named `main`, `master`, `develop`, `development`, `trunk`, `staging`, `stage`, `production`, `prod`, `release`, `release/*`, `releases/*` or `gh-pages`, the default branch, checked out branches, branches with an open pull request, and branches with commits made after the merge.
 - Anything you list in `KEEP_BRANCHES`, `KEEP_WORKTREES` or `KEEP_SIMULATORS`.
