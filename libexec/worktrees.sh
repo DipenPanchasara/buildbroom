@@ -236,6 +236,23 @@ fi
 load_busy_folders
 plan
 
+# For the app's "choose what to clean" screen (see common.sh): list them, or keep only the chosen folders.
+if [ -n "${BB_LIST_ITEMS:-}" ]; then
+    while IFS=$'\t' read -r n dir branch sha; do
+        size="$(du -sk -- "$dir" 2>/dev/null | cut -f1)"
+        printf 'ITEM\tworktree\t%s\tmerged-and-clean\t%s\t%s\t%s\n' "${size:-0}" "$branch" "$dir" "$dir"
+    done < "$PLAN_FILE"
+    log "action=RUN status=finished planned=$N_PLAN removed=0 failed=0"
+    exit 0
+fi
+if [ -n "${BB_ONLY_FILE+set}" ]; then
+    chosen="$(mktemp)"
+    awk -F'\t' 'FILENAME == ARGV[1] { want[$0] = 1; next } ($2 in want)' "$BB_ONLY_FILE" "$PLAN_FILE" > "$chosen" 2>/dev/null || : > "$chosen"
+    mv "$chosen" "$PLAN_FILE"
+    N_PLAN="$(awk 'END { print NR }' "$PLAN_FILE")"
+    [ "$APPLY" = true ] || MODE="dry-run"
+fi
+
 echo
 if [ "$N_PLAN" -eq 0 ]; then
     echo "✅ No merged, clean worktrees to remove."

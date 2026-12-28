@@ -15,6 +15,8 @@
 #   buildbroom run --status       # show the state and the last log lines
 #   buildbroom run --repo <path>  # a git repository to clean (repeat the flag for more)
 #   buildbroom run --no-notify    # print only, no notifications
+#   buildbroom items              # one line per thing that could be removed (for the app)
+#   buildbroom remove <file>      # remove only the items whose ids are in the file
 #
 # When is Xcode closed?
 #   - A build or test is running, or you used the Mac in the last 10 minutes while
@@ -82,6 +84,7 @@ NOTIFY=true
 DRY_RUN=false
 ASSUME_YES=false
 FORCE_ASK=false
+ONLY_FILE=""
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 BB_SESSION="$RUN_ID"
 
@@ -96,6 +99,8 @@ while [[ $# -gt 0 ]]; do
         --scheduled) ACTION="scheduled"; shift ;;
         --retry) ACTION="retry"; shift ;;
         --status) ACTION="status"; shift ;;
+        --items) ACTION="items"; shift ;;
+        --only) ACTION="chosen"; ONLY_FILE="${2:-}"; shift 2 ;;
         --dry-run) DRY_RUN=true; ACTION="${ACTION:-now}"; shift ;;
         --repo) REPO="${REPO:+$REPO,}${2:-}"; shift 2 ;;
         --no-notify) NOTIFY=false; shift ;;
@@ -105,6 +110,16 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [ -z "$ACTION" ]; then usage; exit 1; fi
+# These two decide what the cleanup scripts below do, so nothing inherited may set them.
+unset BB_LIST_ITEMS BB_ONLY_FILE
+if [ "$ACTION" = "chosen" ]; then
+    [ -f "$ONLY_FILE" ] || { echo "❌ No list of chosen items: $ONLY_FILE"; exit 1; }
+    [ "$ASSUME_YES" = true ] || { echo "❌ Removing chosen items needs --yes."; exit 1; }
+    # The scripts run from other folders, so the path must be a full one.
+    case "$ONLY_FILE" in /*) ;; *) ONLY_FILE="$PWD/$ONLY_FILE" ;; esac
+    export BB_ONLY_FILE="$ONLY_FILE"
+fi
+[ "$ACTION" != "items" ] || export BB_LIST_ITEMS=1
 
 # shellcheck source=libexec/history.sh
 source "$SCRIPT_DIR/history.sh"
@@ -292,10 +307,13 @@ run_script() {
 }
 
 # Kept in the state file, so a run that waits for Xcode still reports it at the end.
+FAILED_STEPS=""
 problem() {
     local seen; seen="$(state_get problems)"
     echo "⚠️  $1"; log "problem=\"$1\""
     [ "$DRY_RUN" = true ] && return 0
+    # A chosen removal is not a scheduled run: its problems do not go into the run state.
+    if [ "$ACTION" = "chosen" ]; then FAILED_STEPS=yes; history_record "$BB_SESSION" problem 0 "$1"; return 0; fi
     state_set problems "${seen:+$seen; }$1"
     history_record "$BB_SESSION" problem 0 "$1"
 }
@@ -326,7 +344,7 @@ android_phase() {
     fi
     out="$(run_script android.sh "${args[@]}" --apply --yes)"; rc=$?; echo "$out"
     [ $rc -eq 0 ] || problem "Android cleanup failed"
-    state_set android "$(count_of "$out" items)"
+    [ "$ACTION" = "chosen" ] || state_set android "$(count_of "$out" items)"
 }
 
 flutter_phase() {
@@ -339,7 +357,7 @@ flutter_phase() {
     fi
     out="$(run_script flutter.sh "${args[@]}" --apply --yes)"; rc=$?; echo "$out"
     [ $rc -eq 0 ] || problem "Flutter cleanup failed"
-    state_set flutter "$(count_of "$out" items)"
+    [ "$ACTION" = "chosen" ] || state_set flutter "$(count_of "$out" items)"
 }
 
 react_native_phase() {
@@ -351,7 +369,7 @@ react_native_phase() {
     fi
     out="$(run_script react-native.sh "${args[@]}" --apply --yes)"; rc=$?; echo "$out"
     [ $rc -eq 0 ] || problem "React Native cleanup failed"
-    state_set react_native "$(count_of "$out" items)"
+    [ "$ACTION" = "chosen" ] || state_set react_native "$(count_of "$out" items)"
 }
 
 git_phase() {
@@ -476,17 +494,63 @@ finish() {
     log "finished freed_kb=$freed free_kb=$after"
 }
 
+# Listing for the choose screen, or removing what was chosen there. Every step of each chosen
+# cleanup is looked at, with the same age limits and keep lists as a run. Branches have their
+# own screen. Xcode is never closed: its scripts skip what it is using.
+chosen_phase() {
+    local mode=(--apply --yes) args line repos=() repo
+    XCODE_STEPS=all; ANDROID_STEPS=all; FLUTTER_STEPS=all; RN_STEPS=all
+    if [ "$ACTION" = "items" ]; then mode=(--dry-run); DRY_RUN=true; fi
+    IFS=',' read -r -a repos <<< "$REPO"
+    for repo in ${repos[@]+"${repos[@]}"}; do
+        has_task worktrees && [ -n "$repo" ] || continue
+        if [ ! -d "$repo" ]; then problem "Repository not found: $repo"; continue; fi
+        export RUN_DIR="$repo"
+        args=("${mode[@]}")
+        while IFS= read -r line; do [ -n "$line" ] && args+=("$line"); done < <(keep_args "$KEEP_WORKTREES")
+        run_script worktrees.sh "${args[@]}" || problem "Worktree cleanup failed in ${repo##*/}"
+    done
+    unset RUN_DIR
+    android_phase
+    flutter_phase
+    react_native_phase
+    has_task xcode || return 0
+    args=()
+    while IFS= read -r line; do args+=("$line"); done < <(xcode_flags)
+    run_script xcode.sh "${args[@]}" "${mode[@]}" || problem "Xcode cleanup failed"
+}
+
 # --- Main -----------------------------------------------------------------------
+
+if [ "$ACTION" = "items" ]; then
+    chosen_phase
+    [ -z "$INVALID" ] || echo "⚠️  Skipped because of a setting:$INVALID"
+    exit 0
+fi
 
 
 # Only one run at a time. A lock left by a process that is gone is removed.
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
     old="$(cat "$LOCK_DIR/pid" 2>/dev/null)"
-    if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then log "skipped reason=already-running pid=$old"; exit 0; fi
+    if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
+        log "skipped reason=already-running pid=$old"
+        [ "$ACTION" != "chosen" ] || { echo "❌ A cleanup is already running. Try again when it is done."; exit 1; }
+        exit 0
+    fi
     rm -rf "$LOCK_DIR"; mkdir "$LOCK_DIR" || exit 1
 fi
 echo $$ > "$LOCK_DIR/pid"
 trap 'rm -rf "$LOCK_DIR"' EXIT
+
+if [ "$ACTION" = "chosen" ]; then
+    export BB_SESSION="$RUN_ID"; history_record "$BB_SESSION" run 0 chosen
+    log "started chosen=$(awk 'END { print NR }' "$BB_ONLY_FILE")"
+    chosen_phase
+    [ -z "$INVALID" ] || echo "⚠️  Skipped because of a setting:$INVALID"
+    bash "$SCRIPT_DIR/history.sh" --session "$BB_SESSION"
+    [ -z "$FAILED_STEPS" ]
+    exit
+fi
 
 started="$(now)"
 case "$ACTION" in

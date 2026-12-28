@@ -17,10 +17,13 @@ final class AppModel: ObservableObject {
     @Published var branches: [BranchCandidate] = []
     @Published var branchNotes: [String] = []
     @Published var picked: Set<String> = []
+    @Published var items: [CleanupItem] = []
+    @Published var itemNotes: [String] = []
+    @Published var pickedItemIDs: Set<String> = []
     @Published var history: [CleanupRun] = []
     @Published var expandedRuns: Set<String> = []
 
-    private let runner: CommandRunner
+    let runner: CommandRunner
     private let locations: Locations
     private var timer: Timer?
 
@@ -182,7 +185,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func show(title: String, _ text: String) {
+    func show(title: String, _ text: String) {
         outputTitle = title
         output = text.trimmingCharacters(in: .whitespacesAndNewlines)
     }

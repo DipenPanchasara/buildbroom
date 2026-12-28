@@ -639,6 +639,20 @@ class CleanupWorktreesTests(unittest.TestCase):
         self.assertTrue((secret / ".env").exists())
         self.assertFalse(built.exists())
 
+    def test_a_choice_lists_worktrees_then_removes_only_the_chosen_one(self):
+        first, second = self.worktree("first"), self.worktree("second")
+        dirty = self.worktree("dirty")
+        (dirty / "new.txt").write_text("x")
+        self.env["BB_LIST_ITEMS"] = "1"
+        listed = [line.split("\t")[-1] for line in self.run_script("--dry-run").stdout.splitlines() if line.startswith("ITEM")]
+        self.assertEqual(sorted(Path(p).name for p in listed), ["first", "second"])
+        del self.env["BB_LIST_ITEMS"]
+        chosen = self.root / "chosen.txt"
+        chosen.write_text("".join(f"{p}\n" for p in listed if p.endswith("first")) + f"{dirty.resolve()}\n")
+        self.env["BB_ONLY_FILE"] = str(chosen)
+        self.run_script("--apply", "--yes")
+        self.assertEqual([first.exists(), second.exists(), dirty.exists()], [False, True, True])
+
     def test_keep_protects_a_worktree_by_folder_name(self):
         keep = self.worktree("keepme")
         self.run_script("--apply", "--yes", "--keep", "keepme")
@@ -1342,6 +1356,89 @@ class CleanupReactNativeTests(unittest.TestCase):
         app = self.project("shop")
         self.apply("--steps", "all", running="yes")
         self.assertTrue((app / "ios/build").exists())
+
+
+class ChooseItemsTests(unittest.TestCase):
+    """buildbroom items / remove: the list removes nothing, and only the chosen ids go."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.home = self.root / "home"
+        self.dev = self.root / "Developer"
+        self.derived = self.dev / "Xcode/DerivedData"
+        self.old = self.derived / ("Alpha-" + "a" * 28)
+        self.other = self.derived / ("Beta-" + "b" * 28)
+        self.code = self.home / "code"
+        self.app = self.code / "shop"
+        for folder in (self.old, self.other, self.app / "build", self.app / "lib"):
+            folder.mkdir(parents=True)
+            (folder / "file").write_text("x")
+        (self.app / "pubspec.yaml").write_text("dependencies:\n  flutter:\n    sdk: flutter\n")
+        for top in (self.old, self.other, self.app):
+            stamp = time.time() - 90 * 86400
+            for item in [*top.glob("**/*"), top]:
+                os.utime(item, (stamp, stamp))
+        self.config = self.root / "cleanup.conf"
+        self.config.write_text(f"TASKS=xcode,flutter\nXCODE_STEPS=derived-data\nPROJECT_DIRS={self.code}\nNOTIFY=no\n")
+        self.chosen = self.root / "chosen.txt"
+
+    def run_script(self, *args, **extra):
+        env = {"HOME": str(self.home), "PATH": "/usr/bin:/bin", "TMPDIR": str(self.root),
+               "BB_CLEANUP_LOG_DIR": str(self.root / "logs"), "BB_CONFIG_FILE": str(self.config),
+               "BB_DEVELOPER_DIR": str(self.dev), "BB_CACHES_DIR": str(self.root / "Caches"),
+               "BB_CUSTOM_DERIVED_DATA": "", "BB_SKIP_PROCESS_CHECK": "1", "BB_FLUTTER_RUNNING": "",
+               "BB_XCODE_DIRS": "", **extra}
+        # Simulators come from the real simctl, so a stand-in answers with an empty list.
+        fake = self.root / "bin"
+        fake.mkdir(exist_ok=True)
+        (fake / "xcrun").write_text("#!/bin/sh\necho '{\"devices\": {}}'\n")
+        (fake / "xcrun").chmod(0o755)
+        env["PATH"] = f"{fake}:{env['PATH']}"
+        return subprocess.run(["bash", str(HERE / "run.sh"), *args], env=env, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL)
+
+    def items(self):
+        done = self.run_script("--items")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return [line.split("\t") for line in done.stdout.splitlines() if line.startswith("ITEM\t")]
+
+    def remove(self, *ids, **extra):
+        self.chosen.write_text("".join(f"{i}\n" for i in ids))
+        return self.run_script("--only", str(self.chosen), "--yes", **extra)
+
+    def survivors(self):
+        return [p.exists() for p in (self.old, self.other, self.app / "build")]
+
+    def test_the_list_names_every_candidate_and_removes_nothing(self):
+        found = {(row[1], row[4]): row[6] for row in self.items()}
+        self.assertEqual(found[("derived-data", "Alpha")], str(self.old))
+        self.assertEqual(found[("derived-data", "Beta")], str(self.other))
+        self.assertEqual(found[("flutter-build", "shop/build")], str(self.app / "build"))
+        self.assertEqual(self.survivors(), [True, True, True])
+
+    def test_only_the_chosen_items_are_removed(self):
+        done = self.remove(self.old, self.app / "build")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.survivors(), [False, True, False])
+        self.assertIn("chosen", (self.root / "logs/history.tsv").read_text())
+
+    def test_an_empty_choice_removes_nothing_even_if_the_environment_says_otherwise(self):
+        (self.root / "everything").write_text(f"{self.old}\n")
+        self.assertEqual(self.remove(BB_ONLY_FILE=str(self.root / "everything")).returncode, 0)
+        self.assertEqual(self.survivors(), [True, True, True])
+
+    def test_a_choice_cannot_reach_what_the_rules_keep(self):
+        (self.app / "lib/file").write_text("edited today")
+        self.remove(self.app / "build", self.app / "lib", self.home)
+        self.assertEqual(self.survivors(), [True, True, True])
+        self.assertTrue((self.app / "lib/file").exists())
+
+    def test_removing_needs_a_list_and_yes(self):
+        self.assertNotEqual(self.run_script("--only", str(self.root / "missing"), "--yes").returncode, 0)
+        self.chosen.write_text(f"{self.old}\n")
+        self.assertNotEqual(self.run_script("--only", str(self.chosen)).returncode, 0)
+        self.assertEqual(self.survivors(), [True, True, True])
 
 
 class NotifyTests(unittest.TestCase):
