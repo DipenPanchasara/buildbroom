@@ -18,6 +18,8 @@
 #   android [options]    clean Android leftovers
 #   flutter [options]    clean Flutter build folders
 #   react-native [options]  clean React Native build output
+#   items                list what could be removed, one line per item (for the app)
+#   remove <file>        remove only the listed item ids
 #   history [number]     what past runs removed, and how much
 #   logs                 open the log folder
 #   uninstall            stop the schedule and remove everything BuildBroom installed
@@ -59,6 +61,8 @@ case "$command" in
     android) exec bash "$LIBEXEC/android.sh" "$@" ;;
     flutter) exec bash "$LIBEXEC/flutter.sh" "$@" ;;
     react-native) exec bash "$LIBEXEC/react-native.sh" "$@" ;;
+    items) exec bash "$LIBEXEC/run.sh" --items ;;
+    remove) exec bash "$LIBEXEC/run.sh" --only "${1:-}" --yes ;;
     history) exec bash "$LIBEXEC/history.sh" "$@" ;;
     pause) touch "$PAUSE_FILE" && echo "⏸  Paused. Nothing runs on schedule until you run: buildbroom resume" ;;
     resume) rm -f "$PAUSE_FILE" && echo "▶️  Resumed. The next run follows the schedule." ;;

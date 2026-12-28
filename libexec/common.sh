@@ -88,9 +88,31 @@ remove_planned() {
     done < "$PLAN_FILE"
 }
 
+# For the app's "choose what to clean" screen. BB_LIST_ITEMS prints one line per candidate
+# and removes nothing:  ITEM, kind, size in KB, reason, label, detail, id
+list_items() {
+    local kind size reason label path
+    while IFS=$'\t' read -r kind size reason label path; do
+        printf 'ITEM\t%s\t%s\t%s\t%s\t%s\t%s\n' "$kind" "$size" "$reason" "$label" "$path" "$path"
+    done < "$PLAN_FILE"
+}
+
+# BB_ONLY_FILE holds the chosen ids, one per line. The plan is made again with every rule,
+# then cut down to those ids. A missing or empty file chooses nothing.
+keep_chosen() {
+    local chosen
+    chosen="$(mktemp)"
+    awk -F'\t' 'FILENAME == ARGV[1] { want[$0] = 1; next } ($5 in want)' "$BB_ONLY_FILE" "$PLAN_FILE" > "$chosen" 2>/dev/null || : > "$chosen"
+    mv "$chosen" "$PLAN_FILE"
+    N_PLAN="$(awk 'END { print NR }' "$PLAN_FILE")"
+    PLAN_KB="$(awk -F'\t' '{ n += $2 } END { print n + 0 }' "$PLAN_FILE")"
+}
+
 # Shows the list, then removes it when allowed. Needs LIST_ONLY, APPLY and ASSUME_YES.
 finish_cleanup() {
     local kind size reason label path answer
+    if [ -n "${BB_LIST_ITEMS:-}" ]; then list_items; exit 0; fi
+    [ -z "${BB_ONLY_FILE+set}" ] || keep_chosen
     if [ "$N_PLAN" -eq 0 ]; then echo "✅ Nothing to clean up."; exit 0; fi
     echo
     while IFS=$'\t' read -r kind size reason label path; do

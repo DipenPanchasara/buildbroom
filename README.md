@@ -26,6 +26,18 @@ BuildBroom removes what piles up on a developer Mac: old DerivedData, unused sim
 
 ![History of past runs](docs/screenshots/history.png)
 
+## Choose what to clean
+
+**Choose What to Clean…** in the menu lists everything that can be removed, grouped by type, with a tick box for each item and its size. DerivedData is shown by project.
+
+![The choose screen](docs/screenshots/choose.png)
+
+- It covers the cleanups you turned on, including their optional steps. What a normal run would remove starts ticked; the rest starts unticked.
+- Only ticked items are deleted, after you confirm. The rules below still apply: the list is made again before deleting, and anything that no longer qualifies stays.
+- The age limits and keep lists in Settings apply, so recently used items are not listed.
+- Xcode is not closed. While it is open, only simulators are removed from its part of the list.
+- Branches are picked in **Review Branches**.
+
 ## Android
 
 Off until you turn it on, in **Settings** or `buildbroom configure`. See what it would remove first:
@@ -145,6 +157,7 @@ The menu bar shows the same broom as the app icon. From left: ready, paused, wai
 | Menu item | What it does |
 |---|---|
 | Run Now… | Shows what would be removed, then **Clean Now** |
+| Choose What to Clean… | Tick exactly what to delete |
 | Review Branches… | Tick the merged branches to delete |
 | Preview What Would Be Removed… | Lists only. Deletes nothing |
 | History… | Past runs, what each removed and how much |
@@ -165,6 +178,8 @@ The menu bar shows the same broom as the app icon. From left: ready, paused, wai
 | `buildbroom android` | Android cleanup on its own (`--help` for steps) |
 | `buildbroom flutter` | Flutter cleanup on its own |
 | `buildbroom react-native` | React Native cleanup on its own |
+| `buildbroom items` | List what could be removed, one tab separated line per item |
+| `buildbroom remove <file>` | Delete only the item ids listed in the file, one per line |
 | `buildbroom history` | What past runs removed and how much. `buildbroom history 1` lists the newest run |
 | `buildbroom logs` / `uninstall` | Open the logs, or remove BuildBroom |
 

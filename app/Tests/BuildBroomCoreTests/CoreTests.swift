@@ -196,3 +196,29 @@ final class BranchTests: XCTestCase {
         XCTAssertFalse(settings.branchDeleteArguments(picked).contains("--apply"))
     }
 }
+
+final class CleanupItemTests: XCTestCase {
+    func testItemsAndNotesAreReadFromTheCommand() {
+        let found = CleanupItem.parse("""
+        🧹 BuildBroom Xcode Cleanup (dry-run)
+        ITEM\tderived-data\t10\tunused-41d\tApp\t/p/App.xcodeproj\t/d/App-abc
+        ITEM\tderived-data\t10\tunused-41d\tApp\t/p/App.xcodeproj\t/d/App-abc
+        ⏭️  Gradle skipped: a Gradle daemon is running.
+        ℹ️  Nothing was deleted.
+        """)
+        XCTAssertEqual(found.items.map(\.id), ["/d/App-abc"])
+        XCTAssertEqual(found.items.first?.category, .derivedData)
+        XCTAssertEqual(found.notes, ["⏭️  Gradle skipped: a Gradle daemon is running."])
+    }
+
+    func testOnlyWhatARunRemovesStartsTicked() {
+        var settings = CleanerSettings()
+        settings.xcodeMode = .standard
+        let item = { (kind: String) in CleanupItem(kind: kind, sizeKB: 1, reason: "r", name: "n", detail: "d", id: kind) }
+        XCTAssertTrue(settings.removesByDefault(item("derived-data")))
+        XCTAssertFalse(settings.removesByDefault(item("spm-cache")))
+        XCTAssertFalse(settings.removesByDefault(item("emulator")))
+        XCTAssertFalse(settings.removesByDefault(item("rn-dependencies")))
+        XCTAssertFalse(settings.removesByDefault(item("something-new")))
+    }
+}

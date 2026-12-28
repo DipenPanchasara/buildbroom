@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Choose What to Clean: a screen that lists every item by type, and deletes only what you tick.
 - Check Setup says how to fix each problem it finds.
 - The menu shows the app's version and the commit it was built from.
 - React Native cleanup, off until chosen: build output and Metro caches, optionally dependencies and package caches.

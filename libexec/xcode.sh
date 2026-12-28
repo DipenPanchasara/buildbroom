@@ -127,6 +127,7 @@ fi
 
 # How this run behaves. Deleting always needs a choice or an explicit --apply.
 if [ "$LIST_ONLY" = true ]; then MODE="dry-run"
+elif [ -n "${BB_ONLY_FILE+set}" ] && [ "$APPLY" != true ]; then MODE="dry-run"
 elif [ "$CHOOSE" = true ]; then MODE="interactive"
 elif [ "$APPLY" = true ]; then MODE="apply"
 elif [ -t 0 ]; then MODE="interactive"
@@ -497,6 +498,31 @@ execute_selected() {
     done < "$PLAN_FILE"
 }
 
+# For the app's "choose what to clean" screen: one line per candidate, nothing removed.
+#   ITEM, kind, size in KB, reason, label, detail, id
+# DerivedData is named after the project, with the project's path as the detail.
+list_items() {
+    local n step kind size age reason label target detail
+    while IFS=$'\t' read -r n step kind size age reason label target; do
+        detail="$target"
+        if [ "$kind" = "derived-data" ]; then
+            detail="$(plutil -extract WorkspacePath raw "$target/info.plist" 2>/dev/null)" || detail="$target"
+            label="${label%-*}"
+        fi
+        printf 'ITEM\t%s\t%s\t%s\t%s\t%s\t%s\n' "$kind" "$size" "$reason" "$label" "$detail" "$target"
+    done < "$PLAN_FILE"
+}
+
+# Selects only the ids in BB_ONLY_FILE, one per line. A missing or empty file selects nothing.
+select_chosen() {
+    local n step kind size age reason label target
+    SELECTED=","
+    while IFS=$'\t' read -r n step kind size age reason label target; do
+        if grep -Fxq -e "$target" "$BB_ONLY_FILE" 2>/dev/null; then SELECTED="$SELECTED$n,"; fi
+    done < "$PLAN_FILE"
+}
+
+[ -z "${BB_LIST_ITEMS:-}" ] || MODE="dry-run"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "🧹 BuildBroom Xcode Cleanup ($MODE)"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -510,6 +536,13 @@ log "action=RUN status=started days=$DAYS args=\"$ARGS\" xcode=\"$(xcodebuild -v
 [ "$DO_COMPILER_CACHES" = true ] && plan_compiler_caches
 [ "$DO_DEVICE_SUPPORT" = true ] && plan_device_support
 [ "$DO_SPM_CACHE" = true ] && plan_spm_cache
+
+if [ -n "${BB_LIST_ITEMS:-}" ]; then
+    xcode_is_running && echo "ℹ️  Xcode or a build is running: until you quit it, only simulators can be removed."
+    list_items
+    log "action=RUN status=finished items=0 failed=0 planned=$N_PLAN planned_kb=$PLAN_KB"
+    exit 0
+fi
 
 if [ "$N_PLAN" -eq 0 ]; then
     log "action=RUN status=finished items=0 failed=0 total_kb=0"
@@ -527,9 +560,9 @@ case "$MODE" in
         echo "Log: $LOG_FILE"
         exit 0 ;;
     apply)
-        parse_selection all
+        if [ -n "${BB_ONLY_FILE+set}" ]; then select_chosen; else parse_selection all; fi
         echo ""
-        confirm "Delete all $N_PLAN items (about $(human "$PLAN_KB"))?" || SELECTED="," ;;
+        confirm "Delete $(count_selected) items (about $(human "$(selected_kb)"))?" || SELECTED="," ;;
     interactive)
         echo ""
         choose_items

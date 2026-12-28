@@ -14,6 +14,11 @@ struct MenuContent: View {
             Button(model.isBusy ? "Working…" : "Run Now…") {
                 Task { bringToFront("output"); await model.previewForRun() }
             }.disabled(model.isBusy)
+            Button("Choose What to Clean…") {
+                model.reloadSettings()
+                bringToFront("choose")
+                Task { await model.loadItems() }
+            }.disabled(model.isBusy)
             Button("Review Branches…") {
                 model.reloadSettings()
                 bringToFront("branches")
@@ -91,6 +96,7 @@ struct BuildBroomApp: App {
         Window("BuildBroom Settings", id: "settings") { SettingsView(model: model) }
             .windowResizability(.contentSize)
         Window("BuildBroom", id: "output") { OutputView(model: model) }
+        Window("BuildBroom Choose", id: "choose") { ChooseView(model: model) }
         Window("BuildBroom Branches", id: "branches") { BranchReviewView(model: model) }
         Window("BuildBroom History", id: "history") { HistoryView(model: model) }
     }
@@ -117,6 +123,11 @@ enum Main {
         // `--render-history out.png` draws the history window with made-up runs.
         if let index = CommandLine.arguments.firstIndex(of: "--render-history"), index + 1 < CommandLine.arguments.count {
             renderHistory(to: CommandLine.arguments[index + 1])
+            return
+        }
+        // `--render-choose out.png` draws the choose window with made-up items.
+        if let index = CommandLine.arguments.firstIndex(of: "--render-choose"), index + 1 < CommandLine.arguments.count {
+            RenderChoose.write(to: CommandLine.arguments[index + 1])
             return
         }
         // `--render-branches out.png` draws the branch window with made-up branches.
@@ -209,7 +220,7 @@ enum Main {
     }
 
     @MainActor
-    private static func render(_ view: some View, width: Int, height: Int, to path: String) {
+    static func render(_ view: some View, width: Int, height: Int, to path: String) {
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
