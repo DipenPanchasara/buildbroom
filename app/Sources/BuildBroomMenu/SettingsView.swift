@@ -93,7 +93,7 @@ struct SettingsView: View {
     private var xcodeSection: some View {
         Section("Xcode") {
             Picker("Steps", selection: $model.settings.xcodeMode) {
-                Text("Everything, including caches").tag(CleanerSettings.XcodeMode.all)
+                Text("Everything, including caches and old logs").tag(CleanerSettings.XcodeMode.all)
                 Text("Standard (no caches)").tag(CleanerSettings.XcodeMode.standard)
                 Text("Choose…").tag(CleanerSettings.XcodeMode.custom)
             }
@@ -194,6 +194,8 @@ struct SettingsView: View {
         case .deviceSupport: return "Device symbols of older iOS versions"
         case .spmCache: return "Swift package download cache"
         case .compilerCaches: return "Compiler and SDK caches"
+        case .documentationCache: return "Documentation cache of older Xcode versions"
+        case .xcodeLogs: return "Device logs of older Xcode versions"
         }
     }
 

@@ -11,7 +11,7 @@
 #   buildbroom xcode --apply          # list, then one question to delete all
 #   buildbroom xcode --apply --yes    # delete all, no questions (automation)
 #   buildbroom xcode --simulators --days 60
-#   buildbroom xcode --all            # include SwiftPM and compiler caches
+#   buildbroom xcode --all            # every step, including the caches and old logs
 #   buildbroom xcode --keep "iPhone 17"    # protect one more simulator name
 #   buildbroom xcode --history        # show the log path and its last lines
 #
@@ -19,7 +19,8 @@
 # --choose reads your choice from standard input even when it is not a terminal.
 #
 # At the "Choose" question you can type: all, none, item numbers (1,3,5-8), or a
-# step name (simulators, derived-data, device-support, spm-cache, compiler-caches).
+# step name (simulators, derived-data, device-support, spm-cache, compiler-caches,
+# documentation-cache, xcode-logs).
 # Mix them with commas, for example: derived-data,2,10-12
 #
 # Steps (default: the first three):
@@ -29,10 +30,14 @@
 #                      (newest per device is kept)
 #   --spm-cache        the SwiftPM download cache (packages are fetched again)
 #   --compiler-caches  the module and SDK caches inside DerivedData
+#   --documentation-cache  documentation cached by older Xcode versions, not used for --days
+#                      (the newest version is kept)
+#   --xcode-logs       device log databases of older Xcode versions, not used for --days
+#                      (the newest version is kept)
 #   --all              every step above
 #
-# Never touched: simulator runtimes, Archives, booted simulators, and the
-# simulators named with --keep (add one --keep for each simulator to protect).
+# Never touched: simulator runtimes, Archives, the crash reports in Xcode/DeviceLogs,
+# booted simulators, and the simulators named with --keep (one --keep for each).
 #
 # Log: ~/Library/Logs/BuildBroom/xcode-cleanup.log (one line per operation).
 
@@ -49,6 +54,8 @@ DO_DERIVED_DATA=false
 DO_DEVICE_SUPPORT=false
 DO_SPM_CACHE=false
 DO_COMPILER_CACHES=false
+DO_DOCUMENTATION=false
+DO_XCODE_LOGS=false
 KEEP_NAMES=()
 
 # The folders can be moved for the script's own tests.
@@ -72,6 +79,8 @@ case "$CUSTOM_DERIVED" in
     /*) DERIVED_ROOTS+=("$CUSTOM_DERIVED") ;;
 esac
 SPM_CACHE="$CACHES_DIR/org.swift.swiftpm"
+DOC_CACHE="$DEV_DIR/Xcode/DocumentationCache"
+XCODE_LOGS="$DEV_DIR/Xcode/iOS Device Logs"
 SIM_DEVICES="$DEV_DIR/CoreSimulator/Devices"
 
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
@@ -104,8 +113,11 @@ while [[ $# -gt 0 ]]; do
         --device-support) DO_DEVICE_SUPPORT=true; shift ;;
         --spm-cache) DO_SPM_CACHE=true; shift ;;
         --compiler-caches) DO_COMPILER_CACHES=true; shift ;;
+        --documentation-cache) DO_DOCUMENTATION=true; shift ;;
+        --xcode-logs) DO_XCODE_LOGS=true; shift ;;
         --all) DO_SIMULATORS=true; DO_DERIVED_DATA=true; DO_DEVICE_SUPPORT=true
-               DO_SPM_CACHE=true; DO_COMPILER_CACHES=true; shift ;;
+               DO_SPM_CACHE=true; DO_COMPILER_CACHES=true
+               DO_DOCUMENTATION=true; DO_XCODE_LOGS=true; shift ;;
         --history) SHOW_HISTORY=true; shift ;;
         --help|-h) usage; exit 0 ;;
         *) echo "Unknown option: $1"; exit 1 ;;
@@ -121,7 +133,7 @@ if [ "$SHOW_HISTORY" = true ]; then
 fi
 
 # No step chosen: run the three that are safe to repeat.
-if [ "$DO_SIMULATORS$DO_DERIVED_DATA$DO_DEVICE_SUPPORT$DO_SPM_CACHE$DO_COMPILER_CACHES" = "falsefalsefalsefalsefalse" ]; then
+if [ "$DO_SIMULATORS$DO_DERIVED_DATA$DO_DEVICE_SUPPORT$DO_SPM_CACHE$DO_COMPILER_CACHES$DO_DOCUMENTATION$DO_XCODE_LOGS" = "falsefalsefalsefalsefalsefalsefalse" ]; then
     DO_SIMULATORS=true; DO_DERIVED_DATA=true; DO_DEVICE_SUPPORT=true
 fi
 
@@ -182,7 +194,7 @@ is_kept() {
 is_safe_target() {
     local p="$1" root
     [ -n "$p" ] && [ -e "$p" ] && [ ! -L "$p" ] || return 1
-    for root in "${DERIVED_ROOTS[@]}" "${DEVICE_SUPPORT_ROOTS[@]}" "$SPM_CACHE"; do
+    for root in "${DERIVED_ROOTS[@]}" "${DEVICE_SUPPORT_ROOTS[@]}" "$SPM_CACHE" "$DOC_CACHE" "$XCODE_LOGS"; do
         case "$p" in "$root"/?*) return 0 ;; esac
     done
     return 1
@@ -322,6 +334,9 @@ plan_compiler_caches() {
     done
 }
 
+# Zero-padded version, so "26.10" sorts after "26.9".
+version_key() { echo "$1" | awk -F. '{ printf "%05d%05d%05d", $1, $2, $3 }'; }
+
 plan_device_support() {
     local root
     for root in "${DEVICE_SUPPORT_ROOTS[@]}"; do plan_device_support_in "$root"; done
@@ -335,8 +350,7 @@ plan_device_support_in() {
     for d in "$root"/*/; do
         d="${d%/}"; [ -d "$d" ] || continue
         name="$(basename "$d")"; model="${name%% *}"; version="$(echo "$name" | awk '{print $2}')"
-        # Zero-padded version, so "26.10" sorts after "26.9".
-        key="$(echo "$version" | awk -F. '{ printf "%05d%05d%05d", $1, $2, $3 }')"
+        key="$(version_key "$version")"
         entries="$entries$model"$'\t'"$key"$'\t'"$d"$'\n'
     done
     [ -n "$entries" ] || return
@@ -359,12 +373,86 @@ plan_spm_cache() {
     done
 }
 
+# The first word of a name that is a version number, such as 11.3 in "iOS Device Logs 11.3.db".
+version_in() {
+    local word words
+    IFS=' ' read -ra words <<< "${1%.db}"
+    for word in ${words[@]+"${words[@]}"}; do
+        [[ "$word" =~ ^[0-9]+(\.[0-9]+)*$ ]] && { echo "$word"; return 0; }
+    done
+    return 1
+}
+
+# Offers what belongs to an older Xcode version and was not used for DAYS. Everything of the
+# newest version stays. Reads lines of: version key, version, path.
+plan_older_versions() {
+    local step="$1" title="$2" newest="" key version path file mtime latest age size
+    while IFS=$'\t' read -r key version path; do
+        [ -n "$newest" ] || newest="$key"
+        if [ "$key" = "$newest" ]; then
+            log "action=KEEP kind=$step reason=newest-xcode-version target=\"$path\""; continue
+        fi
+        if ! is_safe_target "$path"; then
+            log "action=SKIP kind=$step status=unsafe-target target=\"$path\""; continue
+        fi
+        latest=0; size=0
+        for file in "$path" "$path"-wal "$path"-shm "$path"-journal; do
+            [ -e "$file" ] || continue
+            mtime="$(newest_mtime "$file")"; size=$((size + $(size_kb "$file")))
+            [ "${mtime:-$NOW}" -gt "$latest" ] && latest="${mtime:-$NOW}"
+        done
+        age="$(age_days "$latest")"
+        if [ "$age" -le "$DAYS" ]; then
+            log "action=KEEP kind=$step reason=used-${age}d-ago target=\"$path\""; continue
+        fi
+        add_candidate "$step" "$step" "$size" "$age" "older-version-unused-${age}d" "$title $version" "$path"
+    done < <(sort -t$'\t' -k1,1r -k3,3)
+}
+
+# Xcode keeps DocumentationCache/<cache version>/<Xcode version>. Any other name in there stays.
+documentation_versions() {
+    local d version
+    for d in "$DOC_CACHE"/*/*/; do
+        d="${d%/}"; [ -d "$d" ] && [ ! -L "$(dirname "$d")" ] || continue
+        version="$(basename "$d")"
+        [ "$(version_in "$version")" = "$version" ] || continue
+        printf '%s\t%s\t%s\n' "$(version_key "$version")" "$version" "$d"
+    done
+}
+
+# One log database per Xcode version. Names without a version stay.
+xcode_log_versions() {
+    local f main version
+    for f in "$XCODE_LOGS"/*; do
+        [ -e "$f" ] || continue
+        # The files beside a database are part of it, and listed alone only when it is gone.
+        main="$f"
+        case "$f" in *-wal|*-shm|*-journal) main="${f%-*}"; [ ! -e "$main" ] || continue ;; esac
+        version="$(version_in "$(basename "$main")")" || continue
+        printf '%s\t%s\t%s\n' "$(version_key "$version")" "$version" "$f"
+    done
+}
+
+plan_documentation() {
+    log "action=STEP name=documentation-cache status=planning days=$DAYS"
+    [ -d "$DOC_CACHE" ] || { log "action=STEP name=documentation-cache status=skipped reason=no-folder"; return; }
+    plan_older_versions documentation-cache "Documentation for Xcode" < <(documentation_versions)
+}
+
+plan_xcode_logs() {
+    log "action=STEP name=xcode-logs status=planning days=$DAYS"
+    [ -d "$XCODE_LOGS" ] || { log "action=STEP name=xcode-logs status=skipped reason=no-folder"; return; }
+    plan_older_versions xcode-logs "Device logs of Xcode" < <(xcode_log_versions)
+}
+
 step_title() {
     case "$1" in
         simulators) echo "📱 Simulators (unused for $DAYS days)" ;;
         derived-data) echo "🗂  DerivedData (not used for $DAYS days)" ;;
         compiler-caches) echo "⚙️  Compiler caches inside DerivedData" ;;
         device-support) echo "📲 Device symbols (older system versions of the same device)" ;;
+        documentation-cache) echo "📚 Documentation of older Xcode versions (not used for $DAYS days)" ;;
+        xcode-logs) echo "📄 Device logs of older Xcode versions (not used for $DAYS days)" ;;
         spm-cache) echo "📦 Swift package downloads (fetched again on the next build)" ;;
     esac
 }
@@ -390,7 +478,7 @@ parse_selection() {
     for tok in "${toks[@]}"; do
         case "$tok" in
             a|all) for ((i = 1; i <= N_PLAN; i++)); do sel="$sel$i,"; done ;;
-            simulators|derived-data|device-support|spm-cache|compiler-caches)
+            simulators|derived-data|device-support|spm-cache|compiler-caches|documentation-cache|xcode-logs)
                 found="$(awk -F'\t' -v s="$tok" '$2 == s { printf "%s,", $1 }' "$PLAN_FILE")"
                 [ -n "$found" ] || { echo "Nothing to remove in step: $tok"; return 1; }
                 sel="$sel$found" ;;
@@ -468,6 +556,10 @@ execute_item() {
         fi
         rm -rf -- "$target"; rc=$?
         [ $rc -eq 0 ] && [ -e "$target" ] && rc=1
+        # A log database goes together with the files SQLite keeps beside it.
+        if [ $rc -eq 0 ] && [ "$kind" = "xcode-logs" ]; then
+            rm -f -- "$target"-wal "$target"-shm "$target"-journal || rc=1
+        fi
     fi
     if [ $rc -eq 0 ]; then
         log "action=DELETE kind=$kind status=ok item=$n size_kb=$size name=\"$label\" target=\"$target\""
@@ -536,6 +628,8 @@ log "action=RUN status=started days=$DAYS args=\"$ARGS\" xcode=\"$(xcodebuild -v
 [ "$DO_COMPILER_CACHES" = true ] && plan_compiler_caches
 [ "$DO_DEVICE_SUPPORT" = true ] && plan_device_support
 [ "$DO_SPM_CACHE" = true ] && plan_spm_cache
+[ "$DO_DOCUMENTATION" = true ] && plan_documentation
+[ "$DO_XCODE_LOGS" = true ] && plan_xcode_logs
 
 if [ -n "${BB_LIST_ITEMS:-}" ]; then
     xcode_is_running && echo "ℹ️  Xcode or a build is running: until you quit it, only simulators can be removed."

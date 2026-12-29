@@ -61,6 +61,8 @@ summaries() {
             if (kind == "compiler-caches") return n == 1 ? "compiler cache" : "compiler caches"
             if (kind == "device-support") return n == 1 ? "device symbol folder" : "device symbol folders"
             if (kind == "spm-cache") return n == 1 ? "package download" : "package downloads"
+            if (kind == "documentation-cache") return n == 1 ? "documentation cache" : "documentation caches"
+            if (kind == "xcode-logs") return n == 1 ? "old Xcode log" : "old Xcode logs"
             if (kind == "worktree") return n == 1 ? "worktree" : "worktrees"
             if (kind == "rn-build") return n == 1 ? "React Native build folder" : "React Native build folders"
             if (kind == "rn-dependencies") return n == 1 ? "dependency folder" : "dependency folders"

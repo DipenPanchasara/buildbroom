@@ -226,6 +226,83 @@ class CleanupXcodeTests(unittest.TestCase):
         self.assertFalse(stale.exists())
         self.assertTrue(recent.exists())
 
+    def documentation(self, cache, version, days_old):
+        parent = self.dev / "Xcode/DocumentationCache" / cache
+        parent.mkdir(parents=True, exist_ok=True)
+        return self.folder(parent, version, days_old)
+
+    def device_log(self, name, days_old):
+        parent = self.dev / "Xcode/iOS Device Logs"
+        parent.mkdir(exist_ok=True)
+        path = parent / name
+        path.write_text("x")
+        stamp = time.time() - days_old * self.DAY
+        os.utime(path, (stamp, stamp))
+        return path
+
+    def test_documentation_of_older_unused_xcode_versions_is_removed(self):
+        # 26.10 is newer than 26.9, and each cache version has its own folder.
+        old = self.documentation("v296", "26.9", 90)
+        recent = self.documentation("v296", "26.8", 5)
+        newest = self.documentation("v302", "26.10", 200)
+        same = self.documentation("v296", "26.10", 200)
+        odd = self.documentation("v296", "My notes", 400)
+        self.run_script("--documentation-cache")
+        self.assertTrue(old.exists())
+        self.run_script("--documentation-cache", "--apply", "--yes")
+        self.assertFalse(old.exists())
+        self.assertTrue(all(p.exists() for p in (recent, newest, same, odd)))
+
+    def test_a_linked_documentation_folder_is_not_followed(self):
+        self.documentation("v302", "26.4", 5)
+        outside = self.root / "outside"
+        outside.mkdir()
+        kept = self.folder(outside, "26.1", 400)
+        (self.dev / "Xcode/DocumentationCache/v1").symlink_to(outside)
+        (self.dev / "Xcode/DocumentationCache/v302/26.2").symlink_to(kept)
+        self.run_script("--documentation-cache", "--apply", "--yes")
+        self.assertTrue((kept / "data.bin").exists())
+
+    def test_logs_of_older_unused_xcode_versions_go_with_the_files_beside_them(self):
+        old = [self.device_log("iOS Device Logs 11.3.db" + end, 400) for end in ("", "-wal", "-shm")]
+        in_use = [self.device_log("iOS Device Logs 12.0.db", 400), self.device_log("iOS Device Logs 12.0.db-wal", 2)]
+        newest = [self.device_log("iOS Device Logs 13.2.db" + end, 400) for end in ("", "-wal")]
+        odd = self.device_log("notes.txt", 400)
+        out = self.run_script("--xcode-logs").stdout
+        self.assertIn("Found 1 items", out)
+        self.assertIn("Device logs of Xcode 11.3", out)
+        self.assertTrue(all(p.exists() for p in old))
+        self.run_script("--xcode-logs", "--apply", "--yes")
+        self.assertFalse(any(p.exists() for p in old))
+        self.assertTrue(all(p.exists() for p in in_use + newest + [odd]))
+
+    def test_crash_reports_archives_and_a_single_version_stay_with_every_step_on(self):
+        self.path = self.no_simulators()
+        only = [self.documentation("v302", "26.4", 400), self.device_log("iOS Device Logs 13.2.db", 400)]
+        for name in ("DeviceLogs", "Archives"):
+            (self.dev / "Xcode" / name).mkdir()
+            only.append(self.folder(self.dev / "Xcode" / name, "2020-01-01 11.3", 400))
+        self.run_script("--all", "--apply", "--yes")
+        self.assertTrue(all(p.exists() for p in only))
+
+    def test_documentation_and_logs_stay_unless_asked(self):
+        self.path = self.no_simulators()
+        old = [self.documentation("v1", "26.1", 400), self.device_log("iOS Device Logs 11.3.db", 400)]
+        self.documentation("v1", "26.2", 400)
+        self.device_log("iOS Device Logs 13.2.db", 400)
+        self.run_script("--apply", "--yes")
+        self.assertTrue(all(p.exists() for p in old))
+        self.run_script("--all", "--apply", "--yes")
+        self.assertFalse(any(p.exists() for p in old))
+
+    def no_simulators(self):
+        """A stand-in for simctl, so the simulators on this Mac are never looked at."""
+        tools = self.root / "no-simulators"
+        tools.mkdir()
+        (tools / "xcrun").write_text("#!/bin/sh\necho '{\"devices\": {}}'\n")
+        (tools / "xcrun").chmod(0o755)
+        return "%s:/usr/bin:/bin" % tools
+
     def two_xcodes(self, answers):
         """A fake xcrun: answers maps an Xcode name to whether it can run the one simulator (None: no answer)."""
         tools = self.root / "tools"
@@ -977,10 +1054,10 @@ class CleanupScheduledTests(unittest.TestCase):
         self.assertIn("--keep release --keep hotfix", line)
 
     def test_xcode_steps_and_age_reach_the_xcode_script(self):
-        self.conf(TASKS="xcode", XCODE_STEPS="derived-data,device-support", XCODE_DAYS="14")
+        self.conf(TASKS="xcode", XCODE_STEPS="derived-data,device-support,documentation-cache,xcode-logs", XCODE_DAYS="14")
         self.run_script("--now")
         line = [l for l in self.called().splitlines() if "xcode.sh" in l][0]
-        self.assertIn("--derived-data --device-support --days 14 --apply --yes", line)
+        self.assertIn("--derived-data --device-support --documentation-cache --xcode-logs --days 14 --apply --yes", line)
         self.assertNotIn("--all", line)
 
     def test_a_step_name_with_odd_characters_skips_the_xcode_step(self):
@@ -1422,6 +1499,22 @@ class ChooseItemsTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(self.survivors(), [False, True, False])
         self.assertIn("chosen", (self.root / "logs/history.tsv").read_text())
+
+    def test_documentation_and_logs_can_be_chosen_when_a_run_would_leave_them(self):
+        paths = []
+        for name in ("DocumentationCache/v1/26.1", "DocumentationCache/v1/26.2",
+                     "iOS Device Logs/iOS Device Logs 11.3.db", "iOS Device Logs/iOS Device Logs 13.2.db"):
+            path = self.dev / "Xcode" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x") if name.endswith(".db") else path.mkdir()
+            stamp = time.time() - 90 * 86400
+            os.utime(path, (stamp, stamp))
+            paths.append(path)
+        listed = {row[1]: row[6] for row in self.items()}
+        self.assertEqual(listed["documentation-cache"], str(paths[0]))
+        self.assertEqual(listed["xcode-logs"], str(paths[2]))
+        self.remove(paths[0], paths[1], paths[3])
+        self.assertEqual([p.exists() for p in paths], [False, True, True, True])
 
     def test_an_empty_choice_removes_nothing_even_if_the_environment_says_otherwise(self):
         (self.root / "everything").write_text(f"{self.old}\n")

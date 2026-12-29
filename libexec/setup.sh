@@ -27,7 +27,8 @@
 #   --time 10:00                            24 hour clock, Mac local time
 #   --tasks worktrees,branches,xcode        default: everything this Mac can do
 #   --branch-scope local|remote|both        default both
-#   --xcode-steps all|default|<list>        list of simulators,derived-data,device-support,spm-cache,compiler-caches
+#   --xcode-steps all|default|<list>        list of simulators,derived-data,device-support,spm-cache,compiler-caches,
+#                                           documentation-cache,xcode-logs
 #   --xcode-days 30                         age limit for old DerivedData and unused simulators
 #   --no-close-xcode                        never close Xcode; the Xcode step waits until it is closed
 #   --warning fullscreen|notification|none  what you see before Xcode is closed
@@ -535,7 +536,7 @@ choose_settings() {
     fi
     if in_list xcode "$TASKS"; then
         given XCODE_STEPS || {
-            [ "$INTERACTIVE" = true ] && say "Xcode files: 'all' also clears compiler and package caches (the next build is slower once)."
+            [ "$INTERACTIVE" = true ] && say "Xcode files: 'all' also clears compiler and package caches (the next build is slower once), and documentation and logs of older Xcode versions."
             ask_text "Which steps? all, default, or a list like simulators,derived-data,device-support" "$XCODE_STEPS"; XCODE_STEPS="$REPLY"; }
         case "$XCODE_STEPS" in *[!a-z,-]*) bad "--xcode-steps has an unknown character"; exit 1 ;; esac
         given CLOSE_XCODE || { ask_yes "May it close Xcode when you are away (after a warning)?" y && CLOSE_XCODE=yes || CLOSE_XCODE=no; }

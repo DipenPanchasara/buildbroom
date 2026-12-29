@@ -4,7 +4,7 @@ import Foundation
 public struct CleanupItem: Equatable, Identifiable {
     /// The groups on the choose screen, in the order they are shown.
     public enum Category: String, CaseIterable {
-        case simulators, derivedData, compilerCaches, deviceSupport, packageDownloads, worktrees
+        case simulators, derivedData, compilerCaches, deviceSupport, packageDownloads, documentation, xcodeLogs, worktrees
         case gradle, androidStudio, emulators, systemImages
         case flutterBuilds, pubCache, reactNativeBuilds, dependencies, metroCaches, packageCaches, other
 
@@ -15,6 +15,8 @@ public struct CleanupItem: Equatable, Identifiable {
             case .compilerCaches: return "Compiler caches"
             case .deviceSupport: return "Device symbols of older system versions"
             case .packageDownloads: return "Swift package downloads"
+            case .documentation: return "Documentation of older Xcode versions"
+            case .xcodeLogs: return "Device logs of older Xcode versions"
             case .worktrees: return "Merged worktrees"
             case .gradle: return "Old Gradle versions and caches"
             case .androidStudio: return "Caches of older Android Studio versions"
@@ -33,6 +35,7 @@ public struct CleanupItem: Equatable, Identifiable {
         private static let kinds: [String: Category] = [
             "simulator": .simulators, "derived-data": .derivedData, "compiler-caches": .compilerCaches,
             "device-support": .deviceSupport, "spm-cache": .packageDownloads, "worktree": .worktrees,
+            "documentation-cache": .documentation, "xcode-logs": .xcodeLogs,
             "gradle-cache": .gradle, "gradle-wrapper": .gradle, "studio-cache": .androidStudio,
             "emulator": .emulators, "system-image": .systemImages, "flutter-build": .flutterBuilds,
             "pub-cache": .pubCache, "rn-build": .reactNativeBuilds, "rn-dependencies": .dependencies,
@@ -83,6 +86,8 @@ extension CleanerSettings {
         case .compilerCaches: return xcodeRuns(.compilerCaches)
         case .deviceSupport: return xcodeRuns(.deviceSupport)
         case .packageDownloads: return xcodeRuns(.spmCache)
+        case .documentation: return xcodeRuns(.documentationCache)
+        case .xcodeLogs: return xcodeRuns(.xcodeLogs)
         case .gradle: return androidSteps.contains(.gradle)
         case .androidStudio: return androidSteps.contains(.studioCaches)
         case .emulators: return androidSteps.contains(.emulators)

@@ -217,6 +217,13 @@ final class CleanupItemTests: XCTestCase {
         let item = { (kind: String) in CleanupItem(kind: kind, sizeKB: 1, reason: "r", name: "n", detail: "d", id: kind) }
         XCTAssertTrue(settings.removesByDefault(item("derived-data")))
         XCTAssertFalse(settings.removesByDefault(item("spm-cache")))
+        for kind in ["documentation-cache", "xcode-logs"] {
+            XCTAssertNotEqual(item(kind).category, .other)
+            settings.xcodeMode = .standard
+            XCTAssertFalse(settings.removesByDefault(item(kind)))
+            settings.xcodeMode = .all
+            XCTAssertTrue(settings.removesByDefault(item(kind)))
+        }
         XCTAssertFalse(settings.removesByDefault(item("emulator")))
         XCTAssertFalse(settings.removesByDefault(item("rn-dependencies")))
         XCTAssertFalse(settings.removesByDefault(item("something-new")))
